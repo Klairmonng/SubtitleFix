@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "subfix"
+version = "1.0.0"
+description = "Find subtitles in your language and sync them to the movie automatically"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+dependencies = [
+    "ffsubsync>=0.5.1,<0.6",
+    "subliminal>=2.3,<3",
+    "pysubs2>=1.6",
+    "numpy",
+    "imageio-ffmpeg>=0.5",
+    "charset-normalizer",
+]
+
+[project.optional-dependencies]
+ai = ["faster-whisper>=1.0"]
+dnd = ["tkinterdnd2>=0.4"]
+
+[project.scripts]
+subfix = "subfix.cli:main"
+
+[project.gui-scripts]
+subfix-gui = "subfix.gui:main"
+
+[tool.setuptools]
+packages = ["subfix"]
+
+[tool.setuptools.package-data]
+subfix = ["vlc/*.lua", "assets/*"]

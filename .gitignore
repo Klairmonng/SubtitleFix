@@ -1,0 +1,8 @@
+PROGRESS.md
+CLAUDE.md
+.env
+.venv
+__pycache__/
+*.pyc
+.pytest_cache/
+app/README.md
