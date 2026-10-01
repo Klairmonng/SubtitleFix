@@ -5,8 +5,6 @@ import argparse
 import logging
 import os
 import sys
-import threading
-import time
 from pathlib import Path
 from typing import List, Optional
 
@@ -89,7 +87,7 @@ def run_cli(args, settings: Settings) -> int:
         print(e)
         return 2
     if args.save_langs and args.lang:
-        settings.languages = [str(l) for l in langs]
+        settings.languages = [str(lang) for lang in langs]
         settings.save()
     if args.offline:
         settings.search_online = False

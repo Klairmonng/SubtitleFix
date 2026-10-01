@@ -349,7 +349,7 @@ class App:
             messagebox.showerror("SubFix", f"File not found: {user_sub}")
             return
         s = self.settings
-        s.languages = [str(l) for l in langs]
+        s.languages = [str(lang) for lang in langs]
         s.search_online = bool(self.online.get())
         s.ai_fallback = bool(self.use_ai.get())
         s.save()
