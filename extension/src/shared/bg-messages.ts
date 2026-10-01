@@ -7,10 +7,6 @@ export interface Candidate {
   language: string;
   /** Release name, e.g. 'Fall.2022.1080p.AMZN.WEB-DL'. */
   release: string;
-  /** Frame rate from the upload metadata, if given. */
-  fps?: number;
-  downloads: number;
-  hearingImpaired: boolean;
   /** Higher = more likely to fit; candidates come sorted by this. */
   rank: number;
 }

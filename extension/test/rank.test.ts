@@ -20,18 +20,20 @@ function item(a: Partial<OsSubtitle['attributes']> = {}, fileId = nextId++): OsS
 const order = (items: OsSubtitle[], languages = ['en']) =>
   rankCandidates(items, { title: 'Fall', year: 2022, languages }).map((c) => c.fileId);
 
-test('title + year beats title only beats another film', () => {
+test('other films are dropped when the title matches; the year counts most', () => {
   const items = [
     item({ feature_details: { title: 'Free Fall', year: 2022 }, download_count: 90_000 }, 1),
-    item({ feature_details: { title: 'Fall', year: 2019 } }, 2),
+    item({ feature_details: { title: 'Fall', year: 2019 }, release: 'Fall.AMZN', from_trusted: true }, 2),
     item({}, 3),
   ];
-  assert.deepEqual(order(items), [3, 2, 1]);
+  assert.deepEqual(order(items), [3, 2]);
+  // No exact title at all: keep everything, ranked as usual.
+  assert.deepEqual(order([item({ feature_details: { title: 'Fall Out' }, download_count: 1 }, 4), item({ feature_details: { title: 'Free Fall' } }, 5)]), [5, 4]);
 });
 
 test('title matches ignore case, accents and punctuation', () => {
-  const [c] = rankCandidates([item({ feature_details: { title: 'Amélie!' } }, 1)], { title: 'amelie', languages: [] });
-  assert.ok(c.rank >= 1000);
+  const items = [item({ feature_details: { title: 'Amelia' } }, 1), item({ feature_details: { title: 'Amélie!' } }, 2)];
+  assert.deepEqual(rankCandidates(items, { title: 'amelie', languages: [] }).map((c) => c.fileId), [2]);
 });
 
 test('first language first, even against a better release', () => {
@@ -59,24 +61,21 @@ test('more downloads and trusted uploads rank higher (downloads on a log scale)'
   assert.deepEqual(order([item({ download_count: 100_000 }, 1), item({ download_count: 100, release: 'Fall.AMZN' }, 2)]), [2, 1]);
 });
 
+test('on a tie, not hearing impaired first', () => {
+  assert.deepEqual(order([item({ hearing_impaired: true }, 1), item({}, 2)]), [2, 1]);
+  assert.deepEqual(order([item({ hearing_impaired: true, download_count: 1000 }, 1), item({}, 2)]), [1, 2]);
+});
+
 test('drops machine/AI translations and multi-part uploads; each file once', () => {
   const items = [
     item({ machine_translated: true }, 1),
     item({ ai_translated: true }, 2),
     item({ files: [{ file_id: 3 }, { file_id: 4 }] }),
     item({ files: [] }),
-    item({ hearing_impaired: true, fps: 23.976, download_count: 5 }, 5),
+    item({ release: '', download_count: 0 }, 5),
     item({}, 5),
   ];
-  const out = rankCandidates(items, { title: 'Fall', year: 2022, languages: ['en'] });
-  assert.equal(out.length, 1);
-  assert.deepEqual({ ...out[0], rank: 0 }, {
-    fileId: 5,
-    language: 'en',
-    release: 'Fall.2022.1080p.BluRay.x264',
-    fps: 23.976,
-    downloads: 5,
-    hearingImpaired: true,
-    rank: 0,
-  });
+  assert.deepEqual(rankCandidates(items, { title: 'Fall', year: 2022, languages: ['en'] }), [
+    { fileId: 5, language: 'en', release: 'fall.srt', rank: 600 },
+  ]);
 });

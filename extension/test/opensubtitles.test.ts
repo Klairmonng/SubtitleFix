@@ -131,7 +131,7 @@ test('download posts the file id, fetches the link, and a cached file spends no 
   );
   assert.deepEqual(await download(7, deps), { ok: true, text: SRT, remaining: 4 });
   assert.equal(env.calls[0].method, 'POST');
-  assert.deepEqual(env.calls[0].body, { file_id: 7 });
+  assert.deepEqual(env.calls[0].body, { file_id: 7, sub_format: 'srt' });
   assert.equal(env.calls[0].headers['Content-Type'], 'application/json');
   assert.equal(env.calls[1].url, 'https://www.opensubtitles.com/download/abc/subfile/fall.srt');
   env.now = 365 * DAY;
@@ -162,10 +162,53 @@ test('download quota: remaining < 0, "allowed" message, HTTP 406/407', async () 
   ]);
 });
 
-test('download errors: expired login, bad response, network down', async () => {
-  const expired = setup(() => [401, {}], { apiKey: 'key', token: 'old' });
-  assert.deepEqual(await download(1, expired.deps), { ok: false, error: 'OpenSubtitles login failed - log in again in Settings.' });
+test('expired login: forgotten, retried once anonymously', async () => {
+  const LINK = 'https://www.opensubtitles.com/download/f.srt';
+  const route = (anonymous: [number, unknown]) => (call: Call): [number, unknown] =>
+    call.url === LINK ? [200, SRT] : call.headers.Authorization ? [401, { message: 'Unauthorized' }] : anonymous;
+  const loggedIn = { apiKey: 'key', username: 'me', token: 'old' };
 
+  const ok = setup(route([200, { link: LINK, remaining: 4 }]), loggedIn);
+  await ok.deps.store.set({ 'os-login': { token: 'old', host: 'vip-api.opensubtitles.com' } });
+  assert.deepEqual(await download(1, ok.deps), { ok: true, text: SRT, remaining: 4 });
+  const [first, retry] = ok.env.calls;
+  assert.equal(first.url, 'https://vip-api.opensubtitles.com/api/v1/download');
+  assert.equal(retry.url, 'https://api.opensubtitles.com/api/v1/download');
+  assert.equal(retry.headers.Authorization, undefined);
+  assert.equal(ok.env.settings().token, '');
+  assert.equal(ok.env.stored.get('os-login'), null);
+
+  const RELOGIN = ' Your OpenSubtitles login expired - log in again in Settings.';
+  const quota = setup(route([406, { message: 'You have downloaded your allowed 5 subtitles' }]), loggedIn);
+  assert.deepEqual(await download(1, quota.deps), {
+    ok: false,
+    quota: true,
+    error: `You have downloaded your allowed 5 subtitles${RELOGIN}`,
+  });
+  const twice = setup(route([401, {}]), loggedIn);
+  assert.deepEqual(await download(1, twice.deps), { ok: false, error: `OpenSubtitles download failed (401).${RELOGIN}` });
+  assert.equal(twice.env.calls.length, 2);
+});
+
+test('one file asked for twice at once is downloaded once', async () => {
+  const { env, deps } = setup((call) => (call.url.endsWith('/download') ? [200, { link: 'https://x.opensubtitles.com/f', remaining: 1 }] : [200, SRT]));
+  const [a, b] = await Promise.all([download(9, deps), download(9, deps)]);
+  assert.deepEqual(a, { ok: true, text: SRT, remaining: 1 });
+  assert.deepEqual(b, a);
+  assert.equal(env.calls.length, 2);
+  await download(9, deps); // cached now
+  assert.equal(env.calls.length, 2);
+});
+
+test('a file that cannot be cached is still returned', async () => {
+  const { deps } = setup((call) => (call.url.endsWith('/download') ? [200, { link: 'https://x.opensubtitles.com/f', remaining: 1 }] : [200, SRT]));
+  deps.store.set = async () => {
+    throw new Error('QUOTA_BYTES quota exceeded');
+  };
+  assert.deepEqual(await download(2, deps), { ok: true, text: SRT, remaining: 1 });
+});
+
+test('download errors: bad response, network down', async () => {
   const noLink = setup(() => [200, {}]);
   assert.deepEqual(await download(1, noLink.deps), { ok: false, error: 'OpenSubtitles download failed (200).' });
 
@@ -195,6 +238,17 @@ test('login saves the token; downloads then use it on the host login gave', asyn
   // Search needs no login.
   await search(FALL, deps);
   assert.equal(env.calls[3].headers.Authorization, undefined);
+});
+
+test('login ignores a base_url outside opensubtitles.com', async () => {
+  for (const baseUrl of ['https://evil.example/api/v1', 'opensubtitles.com.evil.example', 'https://api.opensubtitles.com@evil.example', undefined]) {
+    const { env, deps } = setup((call) =>
+      call.url.endsWith('/login') ? [200, { token: 'T', base_url: baseUrl }] : [200, { link: 'https://www.opensubtitles.com/f' }],
+    );
+    assert.ok((await login('me', 'pw', deps)).ok);
+    await download(4, deps);
+    assert.equal(env.calls[1].url, 'https://api.opensubtitles.com/api/v1/download', String(baseUrl));
+  }
 });
 
 test('login failure says to check the account', async () => {

@@ -67,23 +67,44 @@ export async function search(wanted: Wanted, deps: Deps): Promise<SearchResponse
   }
 }
 
+/** Downloads in progress, so asking twice for one file sends one request. */
+const inFlight = new Map<number, Promise<DownloadResponse>>();
+
 /** One subtitle file's text. Kept forever per file, so fetching it again spends no quota. */
-export async function download(fileId: number, deps: Deps): Promise<DownloadResponse> {
+export function download(fileId: number, deps: Deps): Promise<DownloadResponse> {
+  let pending = inFlight.get(fileId);
+  if (!pending) {
+    pending = fetchFile(fileId, deps).finally(() => inFlight.delete(fileId));
+    inFlight.set(fileId, pending);
+  }
+  return pending;
+}
+
+async function fetchFile(fileId: number, deps: Deps): Promise<DownloadResponse> {
+  // Appended to errors after an expired login was dropped.
+  let relogin = '';
   try {
     const key = `os-file:${fileId}`;
     const cached = await cacheGet<string>(deps, key);
     if (cached !== undefined) return { ok: true, text: cached };
 
     const settings = await deps.loadSettings();
-    const { status, data } = await api(deps, settings, '/download', { file_id: fileId }, true);
+    const body = { file_id: fileId, sub_format: 'srt' };
+    let { status, data } = await api(deps, settings, '/download', body, true);
+    if (status === 401 && settings.token) {
+      // Expired login: forget it and try once anonymously.
+      relogin = ' Your OpenSubtitles login expired - log in again in Settings.';
+      await deps.saveSettings({ token: '' });
+      await deps.store.set({ [LOGIN_KEY]: null });
+      ({ status, data } = await api(deps, { ...settings, token: '' }, '/download', body, true));
+    }
     const message = String(data.message ?? '');
     const remaining = data.remaining == null ? undefined : Number(data.remaining);
     // Quota checks from the desktop app (finder.py), plus 406.
     if ((remaining ?? 0) < 0 || /allowed/i.test(message) || status === 406 || status === 407) {
       const reset = data.reset_time && !message.includes(data.reset_time) ? ` Resets in ${data.reset_time}.` : '';
-      return { ok: false, quota: true, error: (message || 'OpenSubtitles daily download limit reached.') + reset };
+      return { ok: false, quota: true, error: (message || 'OpenSubtitles daily download limit reached.') + reset + relogin };
     }
-    if (status === 401) throw new Error('OpenSubtitles login failed - log in again in Settings.');
     if (status !== 200 || !data.link) throw new Error(failure('download', status, data));
 
     const file = await call(deps, String(data.link));
@@ -93,7 +114,7 @@ export async function download(fileId: number, deps: Deps): Promise<DownloadResp
     await cachePut(deps, key, text);
     return { ok: true, text, remaining };
   } catch (e) {
-    return fail(e);
+    return { ok: false, error: errorText(e) + relogin };
   }
 }
 
@@ -104,12 +125,21 @@ export async function login(username: string, password: string, deps: Deps): Pro
     const { status, data } = await api(deps, settings, '/login', { username, password });
     if (status === 401) throw new Error('OpenSubtitles login failed - check the username and password.');
     if (status !== 200 || !data.token) throw new Error(failure('login', status, data));
-    const host = String(data.base_url ?? '').replace(/^https?:\/\//, '').split('/')[0];
-    await deps.store.set({ [LOGIN_KEY]: { token: data.token, host } });
+    await deps.store.set({ [LOGIN_KEY]: { token: data.token, host: apiHost(data.base_url) } });
     await deps.saveSettings({ username, token: data.token });
     return { ok: true, allowedDownloads: data.user?.allowed_downloads };
   } catch (e) {
     return fail(e);
+  }
+}
+
+/** The host in login's `base_url` if it is opensubtitles.com or a subdomain of it, else ''. */
+function apiHost(baseUrl: unknown): string {
+  try {
+    const { hostname } = new URL(/^https?:\/\//.test(String(baseUrl)) ? String(baseUrl) : `https://${baseUrl}`);
+    return hostname === 'opensubtitles.com' || hostname.endsWith('.opensubtitles.com') ? hostname : '';
+  } catch {
+    return '';
   }
 }
 
@@ -164,6 +194,11 @@ async function cacheGet<T>(deps: Deps, key: string, maxAgeMs = Infinity): Promis
   return entry && deps.now() - entry.at <= maxAgeMs ? entry.value : undefined;
 }
 
-function cachePut(deps: Deps, key: string, value: unknown): Promise<void> {
-  return deps.store.set({ [key]: { at: deps.now(), value } });
+/** Best effort: a full or failing storage must not lose a good result. */
+async function cachePut(deps: Deps, key: string, value: unknown): Promise<void> {
+  try {
+    await deps.store.set({ [key]: { at: deps.now(), value } });
+  } catch {
+    // not cached; asked again, it is fetched again
+  }
 }
