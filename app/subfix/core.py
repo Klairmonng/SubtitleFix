@@ -209,7 +209,7 @@ class SubFix:
         self.report(f"▶ {video.name}")
         info = media.probe(video)
         if info.audio_streams == 0:
-            return results + [Outcome(video, l, False, "this file has no audio track") for _, l in todo]
+            return results + [Outcome(video, lang, False, "this file has no audio track") for _, lang in todo]
         self.report("   Listening to the movie's audio to find where people speak...")
         self.progress(0.0)
         speech = media.speech_map(video, progress=lambda f: self.progress(f * 0.9), duration=info.duration)
