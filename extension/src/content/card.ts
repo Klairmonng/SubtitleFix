@@ -15,8 +15,6 @@ export type View =
       settings?: boolean;
       /** Show the title form again, filled in with this. */
       retry?: TitleGuess;
-      /** Offer "Show in <language>" for each of these, searching this title. */
-      switchTo?: { guess: TitleGuess; languages: string[] };
     };
 
 interface CardActions {
@@ -76,8 +74,10 @@ const CSS = `
 /** The SubFix card: top right, above the player (also in fullscreen). The toolbar icon toggles it. */
 export class Card {
   view?: View;
-  /** Our subtitles are on the video: offer to turn them off. */
+  /** Our subtitles are on the video: offer other languages and to turn them off. */
   on = false;
+  /** With subtitles on: "Show in <language>" for each of these, searching this title. */
+  switchTo?: { guess: TitleGuess; languages: string[] };
   private readonly host: HTMLElement;
   private readonly main: HTMLElement;
   private timer = 0;
@@ -152,14 +152,17 @@ export class Card {
       );
       if (view.settings) parts.push(h('div', { className: 'action' }, h('button', { className: 'secondary', onclick: () => this.actions.openSettings() }, 'Open settings')));
       if (view.retry) parts.push(this.form(view.retry));
-      const sw = view.switchTo;
-      if (sw?.languages.length) {
-        parts.push(h('div', { className: 'row action' },
-          ...sw.languages.map((code) => h('button', { className: 'secondary', onclick: () => this.actions.search(sw.guess, code) }, `Show in ${languageName(code)}`)),
-        ));
-      }
     }
-    if (this.on) parts.push(h('div', { className: 'action' }, h('button', { className: 'secondary', onclick: () => this.actions.turnOff() }, 'Turn off subtitles')));
+    if (this.on) {
+      const sw = this.switchTo;
+      parts.push(
+        h('div', { className: 'row action' },
+          ...(sw?.languages ?? []).map((code) => h('button', { className: 'secondary', onclick: () => this.actions.search(sw!.guess, code) }, `Show in ${languageName(code)}`)),
+          h('button', { className: 'link', title: 'Choose your languages in Settings', onclick: () => this.actions.openSettings() }, 'Other language…'),
+        ),
+        h('div', { className: 'action' }, h('button', { className: 'secondary', onclick: () => this.actions.turnOff() }, 'Turn off subtitles')),
+      );
+    }
     this.main.replaceChildren(...parts);
   }
 

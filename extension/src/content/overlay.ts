@@ -2,9 +2,11 @@ import { type Cue, cueAt } from '../core/cues.ts';
 import { DEFAULT_LOOK, type Look, layout } from '../shared/look.ts';
 import { createHost, keepMounted } from './mount.ts';
 
-/** Prime shows its controls for a few seconds after the mouse moves. */
-const CONTROLS_MS = 3000;
 const TOAST_MS = 1500;
+/** Frames between looks for the player's controls (~4 a second). */
+const CONTROLS_EVERY = 15;
+/** What a control bar holds; one of these must show for the bar to count as shown. */
+const CONTROL_PARTS = 'button, svg, img, input, [role=slider], [role=button], [role=progressbar]';
 
 // Prime's own caption layer.
 const HIDE_NATIVE = '.atvwebplayersdk-captions-overlay { display: none !important; }';
@@ -24,6 +26,49 @@ export function mainVideo(): HTMLVideoElement | undefined {
   return best;
 }
 
+/** Shown, counting opacity 0 and visibility: hidden on it or any ancestor (players fade their controls out). */
+function shows(el: Element): boolean {
+  return el.checkVisibility({ opacityProperty: true, visibilityProperty: true, checkOpacity: true, checkVisibilityCSS: true } as CheckVisibilityOptions);
+}
+
+/** The element holding the video and the player's controls: the fullscreen element, Prime's player, or the video's box. */
+function playerOf(video: HTMLVideoElement): Element {
+  const fs = document.fullscreenElement;
+  if (fs?.contains(video)) return fs;
+  const prime = video.closest('#dv-web-player');
+  if (prime) return prime;
+  const v = video.getBoundingClientRect();
+  let root: Element = video;
+  for (let el = video.parentElement; el && el !== document.body; el = el.parentElement) {
+    const r = el.getBoundingClientRect();
+    if (r.width > v.width * 1.1 || r.height > v.height * 1.1) break;
+    root = el;
+  }
+  return root;
+}
+
+/**
+ * Top of the player's control bar while it shows, as % of the video height above the video's bottom;
+ * undefined when no bar shows. A bar: a wide box in the bottom half that shows, with a visible button,
+ * slider or icon in it.
+ */
+function controlsTop(video: HTMLVideoElement): { pct: number; bar: Element } | undefined {
+  const v = video.getBoundingClientRect();
+  let top = Infinity;
+  let bar: Element | undefined;
+  for (const el of playerOf(video).querySelectorAll('*')) {
+    if (el.contains(video) || el.tagName === 'SUBFIX-UI') continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < v.width * 0.5 || r.height < 4 || r.top < v.top + v.height / 2 || r.top >= top) continue;
+    if (!shows(el) || ![...el.querySelectorAll(CONTROL_PARTS)].some(shows)) continue;
+    top = r.top;
+    bar = el;
+  }
+  return bar && { pct: ((v.bottom - top) / v.height) * 100, bar };
+}
+
+const describeEl = (el: Element) => `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''}${[...el.classList].map((c) => `.${c}`).join('')}`;
+
 /** Draws cues over the main video, timed to video.currentTime. */
 export class Overlay {
   /** Seconds added to every cue (the nudge hotkeys); reset with new cues. */
@@ -33,7 +78,10 @@ export class Overlay {
   private frame = 0;
   private video?: HTMLVideoElement;
   private look = DEFAULT_LOOK;
-  private lastPointer = -Infinity;
+  /** Top of the player's controls (% of the video height from its bottom) while they show. */
+  private controls?: number;
+  /** Logged once, to tune detection on real sites. */
+  private barLogged = false;
   private toastTimer = 0;
   private readonly host: HTMLElement;
   private readonly area: HTMLElement;
@@ -59,7 +107,6 @@ export class Overlay {
     this.toastBox = root.querySelector('.toast')!;
     this.hideStyle.textContent = HIDE_NATIVE;
     this.setLook(DEFAULT_LOOK);
-    window.addEventListener('pointermove', () => (this.lastPointer = performance.now()), { capture: true, passive: true });
   }
 
   get active(): boolean {
@@ -105,11 +152,18 @@ export class Overlay {
     if (!this.video?.isConnected || this.frame % 30 === 0) this.video = mainVideo() ?? this.video;
     const v = this.video;
     if (!v) return;
+    if (this.frame % CONTROLS_EVERY === 0) {
+      const found = this.look.liftAboveControls ? controlsTop(v) : undefined;
+      this.controls = found?.pct;
+      if (found && !this.barLogged) {
+        this.barLogged = true;
+        console.log(`[SubFix] Player controls found: ${describeEl(found.bar)}, top at ${found.pct.toFixed(0)}% of the video height`);
+      }
+    }
     keepMounted(this.host);
     const r = v.getBoundingClientRect();
     Object.assign(this.host.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
-    const controls = v.paused || performance.now() - this.lastPointer < CONTROLS_MS;
-    const { fontPx, bottomPct } = layout(this.look, r.height, controls);
+    const { fontPx, bottomPct } = layout(this.look, r.height, this.controls);
     this.box.style.fontSize = `${fontPx}px`;
     this.area.style.bottom = `${bottomPct}%`;
     const i = cueAt(this.cues, v.currentTime - this.offset);

@@ -7,20 +7,22 @@ export interface Look {
   textColor: string;
   /** Background box opacity, 0–100 %. */
   backgroundOpacity: number;
-  /** Move up while the player's controls may show (mouse moved recently, or paused). */
+  /** Move up above the player's control bar while it shows. */
   liftAboveControls: boolean;
 }
 
 export const DEFAULT_LOOK: Look = { textSize: 100, position: 8, textColor: '#ffffff', backgroundOpacity: 60, liftAboveControls: true };
 
-/** Where the lines go while the player's control bar shows: above Prime's seek bar and buttons. */
-export const CONTROLS_POSITION = 18;
 export const MAX_POSITION = 60;
+/** Space between the control bar and the lines, % of the video height. */
+const ABOVE_CONTROLS = 1;
 
-export function layout(look: Look, videoHeight: number, controls: boolean): { fontPx: number; bottomPct: number } {
+/** `controls`: top of the player's control bar while it shows, % of the video height from its bottom. */
+export function layout(look: Look, videoHeight: number, controls?: number): { fontPx: number; bottomPct: number } {
+  const lift = controls !== undefined && look.liftAboveControls ? controls + ABOVE_CONTROLS : 0;
   return {
     fontPx: Math.max(12, videoHeight * 0.045 * (look.textSize / 100)),
-    bottomPct: controls && look.liftAboveControls ? Math.max(look.position, CONTROLS_POSITION) : look.position,
+    bottomPct: Math.max(look.position, lift),
   };
 }
 

@@ -42,7 +42,8 @@ const RESULTS = [
 const PAGE = `<!doctype html><html><head><title>Prime Video: Fall</title></head>
 <body style="margin:0;background:#000"><div id="player" style="position:relative;width:960px;height:540px">
 <video id="v" muted style="width:960px;height:540px"></video>
-<div class="atvwebplayersdk-captions-overlay" style="position:absolute;bottom:20px;width:100%;color:#ff0">PRIME CAPTION</div></div>
+<div class="atvwebplayersdk-captions-overlay" style="position:absolute;bottom:20px;width:100%;color:#ff0">PRIME CAPTION</div>
+<div id="controls" style="position:absolute;left:0;bottom:0;width:100%;height:81px;background:#222;opacity:0"><button>Play</button></div></div>
 <script>
 fetch('${PRIME}/media/film.webm').then((r) => r.blob()).then((b) => { document.getElementById('v').src = URL.createObjectURL(b); });
 const x = new XMLHttpRequest();
@@ -291,7 +292,7 @@ test('confirm: wrong files skipped, the right one synced excellent and shown in 
     document.addEventListener('click', () => (window as any).clicks++);
   });
   const shown = await confirm(page);
-  assert.match(shown, /In time · excellent Fall\.2022\.720p\.BluRay\.x264 2 downloads left today Turn off subtitles/);
+  assert.match(shown, /In time · excellent Fall\.2022\.720p\.BluRay\.x264 2 downloads left today Other language… Turn off subtitles/);
   // 1 doesn't fit, 2 is the same release, 3 is from 2014: only two downloads.
   assert.equal(await osCalls(), 'search, download 1, download 4');
   assert.ok(logs.some((l) => /synced to Nederlands in \d+ ms: excellent \(×1\.0417, \+6\.42 s\)/.test(l)), logs.join('\n'));
@@ -305,7 +306,7 @@ test('confirm: wrong files skipped, the right one synced excellent and shown in 
   await until(async () => (await overlayLine(page)) === 'Line 201', 'line 201 in fullscreen');
 });
 
-test('second language: the card offers it; switching searches only it and offers the first back', async () => {
+test('second language: the card offers it; switching searches only it and offers the first back; Settings changes show at once', async () => {
   await resetStorage({ languages: ['en', 'bg'], apiKey: 'test-key', username: '', token: '' });
   const page = await openPrime();
   assert.match(await confirm(page), /In time · excellent .* Show in Bulgarian/);
@@ -313,6 +314,11 @@ test('second language: the card offers it; switching searches only it and offers
   assert.match(await cardShows(page, 'Show in English'), /In time · excellent/);
   assert.ok(logs.some((l) => l.includes('searching bg,')), logs.join('\n'));
   assert.ok(logs.some((l) => /Showing .* \(bg\)/.test(l)), logs.join('\n'));
+  await (await background()).evaluate(async () => {
+    const { settings } = await chrome.storage.local.get('settings');
+    await chrome.storage.local.set({ settings: { ...(settings as object), languages: ['bg', 'de'] } });
+  });
+  assert.match(await cardShows(page, 'Show in German'), /In time · excellent .* Show in German Other language… Turn off subtitles/);
 });
 
 test('turn off: lines gone, Prime captions back, the question again; the stored pick is reused without a new download', async () => {
@@ -399,7 +405,7 @@ test('Load file…: a local file is synced to Prime’s track', async () => {
   const chooser = page.waitForEvent('filechooser');
   await click(page, 'Load file…');
   await (await chooser).setFiles({ name: 'Fall.en.srt', mimeType: 'text/plain', buffer: Buffer.from(FILES[4]) });
-  assert.match(await cardShows(page, 'In time'), /In time · excellent Fall\.en\.srt Turn off subtitles/);
+  assert.match(await cardShows(page, 'In time'), /In time · excellent Fall\.en\.srt Show in English Other language… Turn off subtitles/);
   assert.equal(await osCalls(), '');
   await seek(page, REF[100] + 0.5);
   await until(async () => (await overlayLine(page)) === 'Line 101', 'line 101 on the video');
@@ -443,7 +449,7 @@ async function toastText(page: Page): Promise<string> {
   return node && attr(node, 'hidden') === undefined ? squash(textOf(node)) : '';
 }
 
-test('look and keys: settings restyle the lines live; ] nudges later; Alt+↑ moves up; lines sit above the controls while paused', async () => {
+test('look and keys: lines sit above the control bar only while it shows; settings restyle them live; ] nudges later; Alt+↑ moves up', async () => {
   await resetStorage();
   const page = await openPrime();
   await page.evaluate(() => {
@@ -453,8 +459,15 @@ test('look and keys: settings restyle the lines live; ] nudges later; Alt+↑ mo
   await confirm(page);
   await seek(page, REF[150] + 0.5);
   await until(async () => (await overlayLine(page)) === 'Line 151', 'line 151 on the video');
-  // Paused: Prime shows its controls, so the lines sit above them (18% of 540 px from the bottom).
-  await until(async () => Math.abs((await lineBottom(page)) - 540 * 0.82) < 2, 'lines above the controls');
+  const bar = (opacity: number) => page.evaluate((o) => (document.getElementById('controls')!.style.opacity = String(o)), opacity);
+  await until(async () => Math.abs((await lineBottom(page)) - 540 * 0.92) < 2, 'lines at 8% with the bar hidden');
+  // The bar shows: 81 px = 15% of the video, so the lines sit at 16%.
+  await bar(1);
+  await until(async () => Math.abs((await lineBottom(page)) - 540 * 0.84) < 2, 'lines above the bar');
+  assert.ok(logs.some((l) => l.includes('Player controls found: div#controls')), logs.join('\n'));
+  await bar(0);
+  await until(async () => Math.abs((await lineBottom(page)) - 540 * 0.92) < 2, 'lines back down with the bar hidden');
+  await bar(1);
 
   const sw = await background();
   await sw.evaluate(async () => {
@@ -496,6 +509,10 @@ test('options: languages and key are saved; logging out forgets the token and th
   }), 'English visible in the first list');
   await page.selectOption('#lang1', 'bg');
   await page.selectOption('#lang2', 'en');
+  await until(
+    async () => (await sw.evaluate(async () => ((await chrome.storage.local.get('settings')).settings as { languages: string[] }).languages.join())) === 'bg,en',
+    'languages saved without Save',
+  );
   await page.locator('#textSize').fill('150');
   await page.fill('#apiKey', '  my-key ');
   await page.click('#settings button[type=submit]');

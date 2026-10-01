@@ -2,7 +2,7 @@
 
 ## Status
 
-Version 0.1.2. `package.json` holds it (bump with `npm version patch` or `npm version minor --no-git-tag-version`); the build copies it into the manifest.
+Version 0.1.3. `package.json` holds it (bump with `npm version patch` or `npm version minor --no-git-tag-version`); the build copies it into the manifest.
 
 | Phase | State |
 |---|---|
@@ -71,26 +71,27 @@ Real Prime (your test, 2026-10-01): title and year right on two films, subtitles
 
 What it does:
 - `src/shared/languages.ts`: all 69 OpenSubtitles languages (Bulgarian included) for both choices, sorted by name, in scrolling lists (the dropdowns needed a scroll before showing the rest). The card's "No … subtitles found" uses the same names.
-- With subtitles showing, the card offers *Show in <other language>*: it searches only that language (the other language's file stays remembered, so switching back costs no download).
-- `src/shared/look.ts` + `src/content/overlay.ts`: text size (50–200 %), position (0–60 % of the video height from its bottom), text colour, background opacity, all applied live from Settings. While Prime's controls may show (mouse moved in the last 3 s, or paused), lines move up to 18 % so they clear the control bar, also in fullscreen; this can be turned off.
+- With subtitles showing, the card always offers *Show in <other language>* for your languages and *Other language…* (opens Settings; languages save as you pick and the card updates at once). Switching searches only that language; the other language's file stays remembered, so switching back costs no download.
+- `src/shared/look.ts` + `src/content/overlay.ts`: text size (50–200 %), position (0–60 % of the video height from its bottom), text colour, background opacity, all applied live from Settings. While the player's control bar shows, the lines sit just above it, also in fullscreen; this can be turned off. The bar is found in the page about 4 times a second: a wide box in the bottom half of the player that shows (opacity and visibility, also of its ancestors) and holds a visible button, slider or icon. The first bar found is logged: `[SubFix] Player controls found: …`.
 - Keys while our subtitles show: `[` / `]` 0.1 s earlier / later, with Shift 1 s; Alt+↑ / Alt+↓ move the lines up / down 1 % (saved). A short note over the video confirms each key. Prime doesn't see these keys. The nudge resets with the next file. The fit rating stays on the card (*In time · excellent*).
 
 Results:
 - `npm test`: 195 pass, 1 skipped (new `look.test.ts`: languages, layout, keys; `choose.test.ts`: switching language keeps the other pick).
-- `npm run test:e2e`: 14/14 (new: *Show in Bulgarian* and back; look applied live, lift above controls while paused, Shift+] nudge, Alt+↑ saved, keys not passed to the page; options saves Bulgarian and the text size).
+- `npm run test:e2e`: 14/14 (new: *Show in Bulgarian* and back, then the card follows a Settings change; lines above a mock control bar only while it shows; look applied live, Shift+] nudge, Alt+↑ saved, keys not passed to the page; options saves Bulgarian and the text size).
 - `web-ext lint`: 0 errors.
 - Real Prime (your test, 2026-10-01, 0.1.1): positioning above the controls works. No way to switch to the second language, and the language dropdown needed a scroll; both fixed in 0.1.2.
+- Real Prime (0.1.2): no language button on the card (cause not confirmed: languages only saved with the Save button, now saved as you pick; the card now always shows the language row). The lift followed pause/play, not the bar; 0.1.3 finds the bar itself.
 
 ## Test on Prime
 
 Build: in `extension/`, `npm install`, `npm run build`, then reload SubFix (`chrome://extensions` → reload, or `about:debugging` → Reload).
 
-1. Settings: pick Bulgarian as second choice, Save. Search a film: English shows, and the card offers *Show in Bulgarian*. Click it: Bulgarian lines in time, and *Show in English* to go back.
+1. Settings: pick Bulgarian as second choice. Search a film: English shows, and the card offers *Show in Bulgarian*. Click it: Bulgarian lines in time, and *Show in English* to go back.
 2. With subtitles showing, change size, position, colour and background in Settings: the video should update right away.
-3. Fullscreen: move the mouse or pause. The lines should rise above Prime's control bar, and drop back ~3 s after the controls hide.
+3. Fullscreen: move the mouse so Prime's control bar shows. The lines should sit just above it, and drop back as soon as it hides, paused or playing.
 4. Press `]` / `[` (and with Shift): the note shows the shift, and lines move later / earlier. Alt+↑ / ↓ moves them up / down.
 
-Report back: browser and version; whether 18 % clears the control bar in fullscreen (too high or too low?); whether any key clashes with Prime's own.
+Report back: browser and version; the `[SubFix] Player controls found:` console line; whether the lines follow the bar; whether any key clashes with Prime's own.
 
 ## Open work
 - Series episodes: detection stops them; search is movie-only.

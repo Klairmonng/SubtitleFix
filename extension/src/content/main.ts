@@ -28,6 +28,8 @@ let nextId = 1;
 /** Bumped to cancel the search or file load in progress. */
 let runId = 0;
 let busy = false;
+/** Language of the OpenSubtitles file on the video; undefined for a file loaded from disk. */
+let shownLanguage: string | undefined;
 
 function log(line: string) {
   console.log(`[SubFix] ${line}`);
@@ -115,17 +117,21 @@ function sync(ref: Reference, cues: Cue[]): { cues: Cue[]; rating: Rating } {
   return r;
 }
 
+/** The user's languages other than the one on the video. */
+const otherLanguages = (settings: Settings) => settings.languages.filter((l) => l.toLowerCase() !== shownLanguage?.toLowerCase());
+
 /** Put cues on the video and say how well they fit. `rating` undefined: not synced (no Prime track). */
-function display(cues: Cue[], name: string, rating: Rating | undefined, note?: string, switchTo?: Extract<View, { kind: 'status' }>['switchTo']) {
+function display(cues: Cue[], name: string, rating: Rating | undefined, settings: Settings, guess?: TitleGuess, note?: string) {
   overlay.setCues(cues);
   card.on = true;
+  card.switchTo = guess && { guess, languages: otherLanguages(settings) };
   const text =
     rating === undefined ? 'Shown as is · not synced'
     : good(rating) ? `In time · ${rating}`
     : rating === 'uncertain' ? 'Shown · timing uncertain'
     : 'Shown as is · does not match Prime’s timing';
   const why = rating === undefined ? 'Prime has no subtitle track here to sync to.' : '';
-  card.show({ kind: 'status', tone: good(rating) ? 'ok' : 'warn', text, detail: [name, why, note].filter(Boolean).join('\n'), switchTo });
+  card.show({ kind: 'status', tone: good(rating) ? 'ok' : 'warn', text, detail: [name, why, note].filter(Boolean).join('\n') });
 }
 
 // --- Finding subtitles on OpenSubtitles --------------------------------------------------
@@ -190,8 +196,8 @@ function report(o: Outcome, guess: TitleGuess, settings: Settings, languages: st
   switch (o.kind) {
     case 'shown': {
       const left = o.remaining !== undefined && o.remaining <= 2 ? `${o.remaining} downloads left today` : '';
-      const others = settings.languages.filter((l) => l.toLowerCase() !== o.file.language.toLowerCase());
-      display(o.cues, o.file.release, o.rating, left, { guess, languages: others });
+      shownLanguage = o.file.language;
+      display(o.cues, o.file.release, o.rating, settings, guess, left);
       log(`Showing ${o.file.release} (${o.file.language}) ${seconds(t0)} after the click: ${o.rating ?? 'not synced'}; ${o.downloads} new download(s).`);
       return;
     }
@@ -251,13 +257,16 @@ async function loadFile(f: File) {
     log(`File ${f.name}: ${summary(cues)}`);
     if (!cues.length) return card.show({ kind: 'status', tone: 'error', text: 'No subtitle lines found', detail: f.name });
     const ref = await reference(mainVideo()?.duration ?? NaN);
+    const settings = await loadSettings();
     if (id !== runId) return;
+    shownLanguage = undefined;
+    const guess = guessTitle();
     if (!ref) {
       log('No Prime track to sync against; showing the file as is.');
-      return display(cues, f.name, undefined);
+      return display(cues, f.name, undefined, settings, guess);
     }
     const r = sync(ref, cues);
-    display(r.rating === 'poor' ? cues : r.cues, f.name, r.rating);
+    display(r.rating === 'poor' ? cues : r.cues, f.name, r.rating, settings, guess);
   } catch (e) {
     log(`File ${f.name}: failed: ${e}`);
     card.show({ kind: 'status', tone: 'error', text: 'Could not read the file', detail: String(e) });
@@ -366,7 +375,14 @@ void loadSettings().then((s) => overlay.setLook(s));
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local' || !changes.settings) return;
-  void loadSettings().then((s) => overlay.setLook(s));
+  void loadSettings().then((s) => {
+    overlay.setLook(s);
+    // Languages changed in Settings: offer the new ones.
+    if (card.on && card.switchTo && card.view) {
+      card.switchTo = { ...card.switchTo, languages: otherLanguages(s) };
+      card.show(card.view);
+    }
+  });
   // The API key was just saved in the options page: move on to the title question.
   if (card.isOpen && card.view === NO_KEY) void start();
 });

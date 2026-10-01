@@ -63,10 +63,14 @@ async function show() {
   logout.hidden = !s.token;
 }
 
+const languages = () => [...new Set([lang1.value, lang2.value].filter(Boolean))];
+
 async function save() {
-  const languages = [...new Set([lang1.value, lang2.value].filter(Boolean))];
-  await saveSettings({ languages, apiKey: apiKey.value.trim() });
+  await saveSettings({ languages: languages(), apiKey: apiKey.value.trim() });
 }
+
+// Languages are saved as they change, like the look: the card offers them right away.
+for (const list of [lang1, lang2]) list.addEventListener('change', () => void saveSettings({ languages: languages() }));
 
 async function checkAccess() {
   $('access').hidden = await chrome.permissions.contains({ origins: ORIGINS });

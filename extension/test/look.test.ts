@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { LANGUAGES, languageName } from '../src/shared/languages.ts';
-import { CONTROLS_POSITION, DEFAULT_LOOK, hotkey, layout } from '../src/shared/look.ts';
+import { DEFAULT_LOOK, hotkey, layout } from '../src/shared/look.ts';
 
 test('languages: any OpenSubtitles language, Bulgarian included, each with a name and listed once', () => {
   assert.ok(LANGUAGES.length > 60);
@@ -12,16 +12,17 @@ test('languages: any OpenSubtitles language, Bulgarian included, each with a nam
 });
 
 test('layout: size scales with the video height and the setting', () => {
-  assert.equal(layout(DEFAULT_LOOK, 1000, false).fontPx, 45);
-  assert.equal(layout({ ...DEFAULT_LOOK, textSize: 150 }, 1000, false).fontPx, 67.5);
-  assert.equal(layout(DEFAULT_LOOK, 100, false).fontPx, 12, 'never below 12 px');
+  assert.equal(layout(DEFAULT_LOOK, 1000).fontPx, 45);
+  assert.equal(layout({ ...DEFAULT_LOOK, textSize: 150 }, 1000).fontPx, 67.5);
+  assert.equal(layout(DEFAULT_LOOK, 100).fontPx, 12, 'never below 12 px');
 });
 
-test('layout: lines move above the controls while they show, unless already higher or turned off', () => {
-  assert.equal(layout(DEFAULT_LOOK, 1000, false).bottomPct, DEFAULT_LOOK.position);
-  assert.equal(layout(DEFAULT_LOOK, 1000, true).bottomPct, CONTROLS_POSITION);
-  assert.equal(layout({ ...DEFAULT_LOOK, position: 30 }, 1000, true).bottomPct, 30);
-  assert.equal(layout({ ...DEFAULT_LOOK, liftAboveControls: false }, 1000, true).bottomPct, DEFAULT_LOOK.position);
+test('layout: lines sit just above the control bar while it shows, unless already higher or turned off', () => {
+  assert.equal(layout(DEFAULT_LOOK, 1000).bottomPct, DEFAULT_LOOK.position);
+  assert.equal(layout(DEFAULT_LOOK, 1000, 15).bottomPct, 16);
+  assert.equal(layout(DEFAULT_LOOK, 1000, 3).bottomPct, DEFAULT_LOOK.position, 'a thin bar below the lines changes nothing');
+  assert.equal(layout({ ...DEFAULT_LOOK, position: 30 }, 1000, 15).bottomPct, 30);
+  assert.equal(layout({ ...DEFAULT_LOOK, liftAboveControls: false }, 1000, 15).bottomPct, DEFAULT_LOOK.position);
 });
 
 test('hotkeys: [ ] nudge 0.1 s, with Shift 1 s; Alt+arrows move; other keys and Ctrl/Cmd are left alone', () => {
