@@ -90,15 +90,21 @@ async function readTrack(t: Track) {
   }
 }
 
+/** Why the last reference() found no track to sync to, when the site has one but it failed to load. */
+let referenceError: string | undefined;
+
 /** The site's track to sync files to, or undefined if there is none that belongs to this video. */
 async function reference(duration: number): Promise<Reference | undefined> {
+  referenceError = undefined;
   const track = referenceTrack();
   if (!track) return undefined;
   let cues: Cue[];
   try {
     cues = await cuesOf(track);
-  } catch {
-    return undefined; // readTrack logged it
+  } catch (e) {
+    referenceError = `Could not read ${site.name}’s ${track.name} track: ${String(e).replace(/^(Error: )+/, '')}`;
+    log(referenceError);
+    return undefined;
   }
   // E.g. a trailer's track list while the film plays.
   const wrong = Number.isFinite(duration) && lengthMismatch(cues, duration);
@@ -137,7 +143,7 @@ function display(cues: Cue[], name: string, rating: Rating | undefined, settings
     : good(rating) ? `In time · ${rating}`
     : rating === 'uncertain' ? 'Shown · timing uncertain'
     : `Shown as is · does not match ${site.name}’s timing`;
-  const why = rating === undefined ? `${site.name} has no subtitle track here to sync to.` : '';
+  const why = rating === undefined ? (referenceError ?? `${site.name} has no subtitle track here to sync to.`) : '';
   card.show({ kind: 'status', tone: good(rating) ? 'ok' : 'warn', text, detail: [name, why, note].filter(Boolean).join('\n') });
 }
 

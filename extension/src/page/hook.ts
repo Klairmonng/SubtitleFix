@@ -19,7 +19,8 @@ function post(msg: HookMessage) {
 function report(found: Sniffed, endpoint: string) {
   if (found.note) console.log(`[SubFix] ${found.note}`);
   if (found.title) post({ source: 'subfix-hook', type: 'title', guess: found.title });
-  if (found.tracks?.length) {
+  // An empty list counts too: another video without tracks, so the last one's subtitles go.
+  if (found.tracks) {
     for (const t of found.tracks) trackPaths.add(path(t.url));
     post({ source: 'subfix-hook', type: 'tracks', tracks: found.tracks, endpoint });
   }

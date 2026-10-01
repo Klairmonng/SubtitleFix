@@ -163,7 +163,7 @@ test('auto-generated captions YouTube shows are the reference', async () => {
 test('captions off: the file is shown unsynced and the error says to turn them on; turned on, YouTube’s track is read', async () => {
   await resetStorage();
   const page = await openYouTube('fall', 'off');
-  assert.match(await confirm(page), /Shown as is · not synced Fall\.2022\.1080p\.WEB-DL YouTube has no subtitle track here to sync to\./);
+  assert.match(await confirm(page), /Shown as is · not synced Fall\.2022\.1080p\.WEB-DL Could not read YouTube’s Nederlands track: Turn on YouTube’s captions once so SubFix can read them/);
   const errors = await page.evaluate(() => (window as any).hookMessages.filter((m: any) => m.type === 'loaded').map((m: any) => m.error));
   assert.deepEqual(errors, ['Error: Turn on YouTube’s captions once so SubFix can read them']);
   // SubFix asked for the Dutch track itself, as json3, without the player's token.
@@ -204,6 +204,11 @@ test('in-app navigation: the next video’s tracks and title replace the last, o
   assert.match(await cardShows(page, 'In time'), /In time · excellent Fall\.2022\.720p\.BluRay\.x264/);
   await seek(page, REF[200] + 0.5);
   await until(async () => (await overlayLine(page)) === 'Line 201', 'line 201 on the video');
+
+  // On to a video without captions: its empty track list clears ours too.
+  await page.evaluate(() => (window as any).navigate('nocaptions', ''));
+  await until(async () => (await overlayLine(page)) === '', 'our lines cleared');
+  assert.equal(await captionsHidden(page), false);
 });
 
 test('player responses of other videos (previews, ads) leave the page’s video alone', async () => {
