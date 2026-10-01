@@ -8,9 +8,6 @@ const CONTROLS_EVERY = 15;
 /** What a control bar holds; one of these must show for the bar to count as shown. */
 const CONTROL_PARTS = 'button, svg, img, input, [role=slider], [role=button], [role=progressbar]';
 
-// Prime's own caption layer.
-const HIDE_NATIVE = '.atvwebplayersdk-captions-overlay { display: none !important; }';
-
 /** The biggest video on the page that has media loaded. */
 export function mainVideo(): HTMLVideoElement | undefined {
   let best: HTMLVideoElement | undefined;
@@ -87,9 +84,8 @@ export class Overlay {
   private readonly area: HTMLElement;
   private readonly box: HTMLElement;
   private readonly toastBox: HTMLElement;
-  private readonly hideStyle = document.createElement('style');
-
-  constructor() {
+  /** `hideCaptions`: hides (true) or shows again (false) the site's own captions while ours are on. */
+  constructor(private readonly hideCaptions: (hide: boolean) => void) {
     const { host, root } = createHost();
     this.host = host;
     host.style.pointerEvents = 'none';
@@ -105,7 +101,6 @@ export class Overlay {
     this.area = root.querySelector('.box')!;
     this.box = root.querySelector('.line')!;
     this.toastBox = root.querySelector('.toast')!;
-    this.hideStyle.textContent = HIDE_NATIVE;
     this.setLook(DEFAULT_LOOK);
   }
 
@@ -131,11 +126,11 @@ export class Overlay {
     this.cues = cues;
     this.shown = -1;
     this.offset = 0;
-    document.head.appendChild(this.hideStyle);
+    this.hideCaptions(true);
     if (!this.frame) this.tick();
   }
 
-  /** Remove our lines and show Prime's own captions again. */
+  /** Remove our lines and show the site's own captions again. */
   clear() {
     cancelAnimationFrame(this.frame);
     this.frame = 0;
@@ -144,7 +139,7 @@ export class Overlay {
     this.box.hidden = true;
     this.toastBox.hidden = true;
     this.host.remove();
-    this.hideStyle.remove();
+    this.hideCaptions(false);
   }
 
   private tick = () => {

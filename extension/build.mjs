@@ -3,8 +3,8 @@ import { cpSync, readFileSync, writeFileSync } from 'node:fs';
 
 const options = {
   entryPoints: {
-    hook: 'src/page/hook.ts',
-    content: 'src/content/main.ts',
+    hook: 'src/page/index.ts',
+    content: 'src/content/index.ts',
     background: 'src/background.ts',
     options: 'src/options.ts',
   },

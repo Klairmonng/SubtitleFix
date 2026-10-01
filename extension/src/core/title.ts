@@ -7,12 +7,12 @@ interface ParsedTitle {
   episode?: boolean;
 }
 
-const SITE = String.raw`(?:Amazon\.[a-z.]+|(?:Amazon )?Prime Video)`;
+const SITE = String.raw`(?:Amazon\.[a-z.]+|(?:Amazon )?Prime Video|Netflix|Disney\+|YouTube)`;
 const SEP = String.raw`\s*[|:\-–—]\s*`;
 const SITE_PREFIX = new RegExp(`^${SITE}${SEP}`, 'i');
 const SITE_SUFFIX = new RegExp(`${SEP}${SITE}$`, 'i');
 /** Only these site-only strings are left after stripping: not a title. */
-const GENERIC = /^(?:Amazon(?:\.[a-z.]+)?|(?:Amazon )?Prime Video)$/i;
+const GENERIC = /^(?:Amazon(?:\.[a-z.]+)?|(?:Amazon )?Prime Video|Netflix|Disney\+|YouTube)$/i;
 /** "Watch Fall | Prime Video", "Fall bekijken | Prime Video": verbs (en, nl, de, fr, es, it, pt) around the title. */
 const WATCH_PREFIX = /^(?:watch|stream|bekijk|kijk naar|schau|regarder|ver|guarda|assistir|assista a)\s+/i;
 const WATCH_SUFFIX = /\s+(?:bekijken|kijken|streamen|ansehen|online ansehen|anschauen|schauen)$/i;
@@ -29,7 +29,7 @@ const YEAR = /^(?:19|20)\d{2}$/;
  */
 export function parseTitle(raw: string): ParsedTitle | undefined {
   let s = raw.replace(/\s+/g, ' ').trim().replace(SITE_PREFIX, '');
-  // Verbs are only dropped next to the "| Prime Video" marker, so "Prime Video: Watch Dogs" survives.
+  // Verbs are only dropped next to a "| Prime Video"-style site marker, so "Prime Video: Watch Dogs" survives.
   if (SITE_SUFFIX.test(s)) s = s.replace(SITE_SUFFIX, '').replace(WATCH_PREFIX, '').replace(WATCH_SUFFIX, '');
   let year: number | undefined;
   for (let m = s.match(TRAILING_GROUP); m; m = s.match(TRAILING_GROUP)) {

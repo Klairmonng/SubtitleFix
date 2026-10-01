@@ -15,6 +15,13 @@ test('site prefix and suffix, in English and Dutch', () => {
   assert.equal(title('  Fall   '), 'Fall');
 });
 
+test('other sites in the tab title', () => {
+  assert.equal(title('Fall | Netflix'), 'Fall');
+  assert.equal(title('Watch Fall | Disney+'), 'Fall');
+  assert.equal(title('Fall (2022) - YouTube'), 'Fall');
+  assert.equal(parseTitle('Netflix'), undefined);
+});
+
 test('watch verbs in other languages', () => {
   assert.equal(title('Fall ansehen | Prime Video'), 'Fall');
   assert.equal(title('Amazon.de: Fall online ansehen | Prime Video'), 'Fall');

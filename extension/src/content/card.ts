@@ -1,6 +1,6 @@
 import { languageName } from '../shared/languages.ts';
 import { createHost, keepMounted } from './mount.ts';
-import type { TitleGuess } from './prime.ts';
+import type { TitleGuess } from '../sites/types.ts';
 
 /** What the card shows below its header. */
 export type View =

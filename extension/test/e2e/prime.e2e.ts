@@ -1,42 +1,14 @@
-// End-to-end: the built extension (dist/) in headless Chromium on a mocked Prime page,
-// with OpenSubtitles mocked inside the real background. Run with `npm run test:e2e`.
-// Once per machine: `npx playwright install chromium`.
+// End-to-end on a mocked Prime Video page (harness in helpers.ts). Run with `npm run test:e2e`.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { after, afterEach, before, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
-import { type BrowserContext, type CDPSession, type Page, type Worker, chromium } from 'playwright';
+import { test } from 'node:test';
+import type { Page } from 'playwright';
+import {
+  FILES, REF, VIDEO, attr, background, card, cardShows, click, confirm, ctx, dom, extensionId, launch, lineBottom, logs, openPage,
+  osCalls, overlayLine, resetStorage, seek, setMock, srt, starts, toastText, toggle, type, until,
+} from './helpers.ts';
 
-const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
-const DIST = here('../../dist');
-/** A black 30-minute video, 16×16 px. */
-const VIDEO = readFileSync(here('film.webm'));
 const PRIME = 'https://www.primevideo.com';
 
-// --- Subtitles: Prime's Dutch track, a file that fits it (25 fps release, +6.42 s) and one of another film.
-let seed = 7;
-const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-function starts(from: number, to: number): number[] {
-  const out: number[] = [];
-  for (let t = from + 1.5 + random() * 6; t < to; t += 1.5 + random() * 6) out.push(t);
-  return out;
-}
-const stamp = (s: number) => new Date(Math.round(s * 1000)).toISOString().slice(11, 23).replace('.', ',');
-const srt = (times: number[], word: string) => times.map((s, i) => `${i + 1}\n${stamp(s)} --> ${stamp(s + 1.4)}\n${word} ${i + 1}\n`).join('\n');
-
-const REF = starts(10, 1750);
-const RATIO = 25 / 24;
-const OFFSET = 6.42;
-const RIGHT = REF.map((t) => (t - OFFSET) / RATIO);
-const WRONG = starts(5, 1700);
-const FILES: Record<number, string> = { 1: srt(WRONG, 'Wrong'), 2: srt(WRONG, 'Again'), 3: srt(RIGHT, 'Year'), 4: srt(RIGHT, 'Line') };
-/** OpenSubtitles results, in the order the background ranks them (by downloads here). */
-const RESULTS = [
-  { id: 1, release: 'Fall.2022.1080p.WEB-DL', downloads: 900 },
-  { id: 2, release: 'Fall 2022 1080p WEB DL', downloads: 800 },
-  { id: 3, release: 'Fall.2014.DVDRip', downloads: 700 },
-  { id: 4, release: 'Fall.2022.720p.BluRay.x264', downloads: 600 },
-];
 
 // --- Mock Prime pages: /detail/fall (a film with a Dutch track), /detail/notracks, /detail/episode.
 const PAGE = `<!doctype html><html><head><title>Prime Video: Fall</title></head>
@@ -68,18 +40,7 @@ const RESOURCES: Record<string, object> = {
   },
 };
 
-let ctx: BrowserContext;
-let extensionId: string;
-const sessions = new WeakMap<Page, CDPSession>();
-let logs: string[] = [];
-
-before(async () => {
-  ctx = await chromium.launchPersistentContext('', {
-    channel: 'chromium',
-    headless: true,
-    viewport: { width: 1000, height: 600 },
-    args: [`--disable-extensions-except=${DIST}`, `--load-extension=${DIST}`],
-  });
+launch(async (ctx) => {
   await ctx.route(`${PRIME}/**`, (route) => {
     const url = route.request().url();
     if (url.includes('PlaybackResources')) return route.fulfill({ json: RESOURCES[new URL(url).searchParams.get('page') ?? ''] });
@@ -88,188 +49,13 @@ before(async () => {
     if (url.endsWith('film.webm')) return route.fulfill({ contentType: 'video/webm', body: VIDEO });
     return route.fulfill({ contentType: 'text/html', body: PAGE });
   });
-  extensionId = (await background()).url().split('/')[2];
 });
 
-after(() => ctx?.close());
-
-afterEach(async () => {
-  for (const p of ctx.pages().slice(1)) await p.close();
-});
-
-/** The background service worker, with OpenSubtitles mocked (network is not used). */
-async function background(): Promise<Worker> {
-  const sw = ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent('serviceworker'));
-  await sw.evaluate(
-    ({ files, results }) => {
-      const g = globalThis as any;
-      if (g.os) return;
-      g.os = { calls: [], quota: false, searchDelay: 0 };
-      const json = (status: number, body: object) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-      g.fetch = async (input: string, init?: RequestInit) => {
-        const url = String(input);
-        if (url.includes('/subtitles?')) {
-          g.os.calls.push('search');
-          await new Promise((r) => setTimeout(r, g.os.searchDelay));
-          const asked = new URL(url).searchParams.get('languages')!.split(',');
-          const language = asked.includes('en') ? 'en' : asked[0];
-          const data = results.map((r) => ({
-            attributes: {
-              language, release: r.release, download_count: r.downloads,
-              feature_details: { title: 'Fall', year: 2022 }, files: [{ file_id: r.id }],
-            },
-          }));
-          return json(200, { total_pages: 1, data });
-        }
-        if (url.endsWith('/download')) {
-          const id = JSON.parse(String(init?.body)).file_id;
-          g.os.calls.push(`download ${id}`);
-          if (g.os.quota) return json(406, { message: 'You have downloaded your allowed 5 subtitles for 24h', remaining: -1 });
-          return json(200, { link: `https://www.opensubtitles.com/download/x/subfile/${id}.srt`, remaining: 2 });
-        }
-        const file = url.match(/subfile\/(\d+)\.srt$/);
-        return file ? new Response(files[Number(file[1])]) : json(404, {});
-      };
-    },
-    { files: FILES, results: RESULTS },
-  );
-  return sw;
-}
-
-async function resetStorage(settings: object | null = { languages: ['en'], apiKey: 'test-key', username: '', token: '' }) {
-  const sw = await background();
-  await sw.evaluate(async (settings) => {
-    (globalThis as any).os.calls = [];
-    (globalThis as any).os.quota = false;
-    (globalThis as any).os.searchDelay = 0;
-    await chrome.storage.local.clear();
-    if (settings) await chrome.storage.local.set({ settings });
-  }, settings);
-}
-
-const osCalls = async () => (await background()).evaluate(() => (globalThis as any).os.calls.join(', ') as string);
-const setMock = async (change: object) => (await background()).evaluate((c) => Object.assign((globalThis as any).os, c), change);
-
-async function openPrime(name = 'fall'): Promise<Page> {
-  const page = await ctx.newPage();
-  logs = [];
-  page.on('console', (m) => m.text().startsWith('[SubFix]') && logs.push(m.text()));
-  await page.goto(`${PRIME}/detail/${name}`);
-  await page.waitForFunction(() => (document.getElementById('v') as HTMLVideoElement).duration > 0);
-  const ready = name === 'notracks' ? 'without subtitle tracks' : 'subtitle tracks in';
-  await until(() => logs.some((l) => l.includes(ready)), 'playback resources read');
-  return page;
-}
-
-/** What the toolbar icon does. */
-async function toggle() {
-  await (await background()).evaluate(async () => {
-    for (const tab of await chrome.tabs.query({})) chrome.tabs.sendMessage(tab.id!, 'toggle-panel').catch(() => {});
-  });
-}
-
-async function until(check: () => boolean | Promise<boolean>, what: string | (() => string), ms = 10_000) {
-  const end = Date.now() + ms;
-  while (!(await check())) {
-    if (Date.now() > end) throw new Error(`Timed out waiting for: ${typeof what === 'string' ? what : what()}\n${logs.join('\n')}`);
-    await new Promise((r) => setTimeout(r, 50));
-  }
-}
-
-// --- Our UI lives in closed shadow roots: read and click it through the DevTools protocol, with real (trusted) input.
-interface DomNode {
-  nodeId: number;
-  nodeType: number;
-  nodeName: string;
-  nodeValue: string;
-  attributes?: string[];
-  children?: DomNode[];
-  shadowRoots?: DomNode[];
-}
-
-async function dom(page: Page): Promise<DomNode[]> {
-  let s = sessions.get(page);
-  if (!s) sessions.set(page, (s = await ctx.newCDPSession(page)));
-  const { root } = (await s.send('DOM.getDocument', { depth: -1, pierce: true })) as { root: DomNode };
-  const all: DomNode[] = [];
-  const walk = (n: DomNode) => {
-    all.push(n);
-    for (const c of [...(n.shadowRoots ?? []), ...(n.children ?? [])]) walk(c);
-  };
-  walk(root);
-  return all;
-}
-
-const attr = (n: DomNode, name: string) => {
-  const a = n.attributes ?? [];
-  for (let i = 0; i < a.length; i += 2) if (a[i] === name) return a[i + 1];
-};
-
-function textOf(n: DomNode): string {
-  if (n.nodeType === 3) return n.nodeValue;
-  if (n.nodeName === 'STYLE') return '';
-  return (n.children ?? []).map(textOf).join(' ');
-}
-
-const squash = (s: string) => s.replace(/\s+/g, ' ').replace(/ ([?.,])/g, '$1').trim();
-
-/** The card's text, or '' when it is closed. */
-async function card(page: Page): Promise<string> {
-  const node = (await dom(page)).find((n) => attr(n, 'class') === 'card');
-  return node ? squash(textOf(node)) : '';
-}
-
-async function cardShows(page: Page, text: string | RegExp) {
-  let last = '';
-  await until(async () => {
-    last = await card(page);
-    return typeof text === 'string' ? last.includes(text) : text.test(last);
-  }, () => `card showing ${text} (last: "${last}")`);
-  return last;
-}
-
-/** The overlay's current line ('' when none shows). */
-async function overlayLine(page: Page): Promise<string> {
-  const line = (await dom(page)).find((n) => n.nodeName === 'SPAN' && attr(n, 'class') === 'line');
-  return line && attr(line, 'hidden') === undefined ? squash(textOf(line)) : '';
-}
-
-async function center(page: Page, match: (n: DomNode) => boolean, what: string) {
-  const node = (await dom(page)).find(match);
-  if (!node) assert.fail(`${what} not found in: ${await card(page)}`);
-  const { model } = (await sessions.get(page)!.send('DOM.getBoxModel', { nodeId: node.nodeId })) as { model: { content: number[] } };
-  const [x1, y1, , , x3, y3] = model.content;
-  return { x: (x1 + x3) / 2, y: (y1 + y3) / 2 };
-}
-
-/** Click the card's button or link with this text, with the mouse. */
-async function click(page: Page, label: string) {
-  const { x, y } = await center(page, (n) => ['BUTTON', 'LABEL'].includes(n.nodeName) && squash(textOf(n)) === label, `"${label}"`);
-  await page.mouse.click(x, y);
-}
-
-async function type(page: Page, field: string, value: string) {
-  const { x, y } = await center(page, (n) => n.nodeName === 'INPUT' && attr(n, 'name') === field, `input ${field}`);
-  await page.mouse.click(x, y);
-  await page.keyboard.press('ControlOrMeta+A');
-  await page.keyboard.type(value);
-}
+const openPrime = (name = 'fall'): Promise<Page> =>
+  openPage(`${PRIME}/detail/${name}`, name === 'notracks' ? 'without subtitle tracks' : 'subtitle tracks in');
 
 async function captionsHidden(page: Page) {
   return page.evaluate(() => getComputedStyle(document.querySelector('.atvwebplayersdk-captions-overlay')!).display === 'none');
-}
-
-async function seek(page: Page, t: number) {
-  await page.evaluate((t) => ((document.getElementById('v') as HTMLVideoElement).currentTime = t), t);
-  await page.waitForFunction(() => !(document.getElementById('v') as HTMLVideoElement).seeking);
-}
-
-/** Open the card, confirm the title and wait for subtitles. */
-async function confirm(page: Page) {
-  await toggle();
-  await cardShows(page, 'Is this Fall (2022)?');
-  await click(page, 'Yes');
-  return cardShows(page, /In time|Shown|fits|failed|limit/);
 }
 
 // --- Tests -----------------------------------------------------------------------------
@@ -385,7 +171,7 @@ test('no Prime track: the top file is shown unsynced, and the card says so', asy
   await resetStorage();
   const page = await openPrime('notracks');
   const shown = await confirm(page);
-  assert.match(shown, /Shown as is · not synced Fall\.2022\.1080p\.WEB-DL Prime has no subtitle track here to sync to\./);
+  assert.match(shown, /Shown as is · not synced Fall\.2022\.1080p\.WEB-DL Prime Video has no subtitle track here to sync to\./);
   assert.equal(await osCalls(), 'search, download 1');
 });
 
@@ -437,17 +223,6 @@ test('page scripts cannot reach or press the card', async () => {
   assert.equal(await osCalls(), '');
 });
 
-/** The bottom edge of our lines, in px from the top of the page (the video is at the top). */
-async function lineBottom(page: Page): Promise<number> {
-  const node = (await dom(page)).find((n) => attr(n, 'class') === 'box');
-  const { model } = (await sessions.get(page)!.send('DOM.getBoxModel', { nodeId: node!.nodeId })) as { model: { content: number[] } };
-  return model.content[5];
-}
-
-async function toastText(page: Page): Promise<string> {
-  const node = (await dom(page)).find((n) => attr(n, 'class') === 'toast');
-  return node && attr(node, 'hidden') === undefined ? squash(textOf(node)) : '';
-}
 
 test('look and keys: lines sit above the control bar only while it shows; settings restyle them live; ] nudges later; Alt+↑ moves up', async () => {
   await resetStorage();
