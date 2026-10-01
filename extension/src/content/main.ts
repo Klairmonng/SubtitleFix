@@ -1,26 +1,34 @@
+import { type Memory, type Outcome, type Step, chooseFile, good, lengthMismatch, parseSubtitles } from '../core/choose.ts';
 import { type Cue, formatTime } from '../core/cues.ts';
-import { parseSrt } from '../core/srt.ts';
-import { type Piece, syncToReference } from '../core/sync.ts';
-import { parseTtml } from '../core/ttml.ts';
+import { type Piece, type Rating, syncToReference } from '../core/sync.ts';
 import type { ContentMessage, HookMessage, Track } from '../page/messages.ts';
-import { Overlay } from './overlay.ts';
-import { Panel } from './panel.ts';
+import type { BgRequest, DownloadResponse, SearchResponse } from '../shared/bg-messages.ts';
+import { type Settings, loadSettings } from '../shared/settings.ts';
+import { Card, type View, titleText } from './card.ts';
+import { Overlay, mainVideo } from './overlay.ts';
+import { type TitleGuess, guessTitle } from './prime.ts';
+
+/** A Prime track that hasn't arrived by then never will. */
+const FETCH_TIMEOUT_MS = 20_000;
+
+interface Reference {
+  track: Track;
+  cues: Cue[];
+}
 
 const overlay = new Overlay();
-let panel: Panel | undefined;
+const card = new Card({ search: findSubtitles, loadFile, turnOff, openSettings, closed });
 let tracks: Track[] = [];
-/** The non-forced track Prime fetched to show: the timing reference for loaded files. */
+/** The non-forced track Prime fetched to show: the timing reference for files. */
 let shownTrack: Track | undefined;
 const pending = new Map<number, (m: Extract<HookMessage, { type: 'fetched' }>) => void>();
 let nextId = 1;
+/** Bumped to cancel the search or file load in progress. */
+let runId = 0;
+let busy = false;
 
 function log(line: string) {
   console.log(`[SubFix] ${line}`);
-  panel?.log(line);
-}
-
-function parse(text: string): Cue[] {
-  return /<tt[\s>]/.test(text) ? parseTtml(text) : parseSrt(text);
 }
 
 function summary(cues: Cue[]): string {
@@ -28,11 +36,21 @@ function summary(cues: Cue[]): string {
   return `${cues.length} cues, first ${formatTime(cues[0].start)}, last ${formatTime(cues[cues.length - 1].end)}`;
 }
 
+const seconds = (since: number) => `${((performance.now() - since) / 1000).toFixed(2)} s`;
+
 function fetchViaPage(url: string): Promise<string> {
   const id = nextId++;
   window.postMessage({ source: 'subfix-content', type: 'fetch', id, url } satisfies ContentMessage, location.origin);
   return new Promise((resolve, reject) => {
-    pending.set(id, (m) => (m.text !== undefined ? resolve(m.text) : reject(new Error(m.error))));
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      reject(new Error('timed out'));
+    }, FETCH_TIMEOUT_MS);
+    pending.set(id, (m) => {
+      clearTimeout(timer);
+      if (m.text !== undefined) resolve(m.text);
+      else reject(new Error(m.error));
+    });
   });
 }
 
@@ -40,12 +58,17 @@ const isForced = (t: Track) => /forced/i.test(t.kind);
 const referenceTrack = () => shownTrack ?? tracks.find((t) => !isForced(t));
 const path = (url: string) => url.split('?')[0];
 
-/** Fetch + parse once per track URL; cleared when a new track list arrives. */
+/** Fetch + parse once per track URL (again after a failure); cleared when another title's track list arrives. */
 const fetched = new Map<string, Promise<Cue[]>>();
 
 function cuesOf(t: Track): Promise<Cue[]> {
-  if (!fetched.has(t.url)) fetched.set(t.url, fetchViaPage(t.url).then(parse));
-  return fetched.get(t.url)!;
+  let cues = fetched.get(t.url);
+  if (!cues) {
+    cues = fetchViaPage(t.url).then(parseSubtitles);
+    cues.catch(() => fetched.delete(t.url));
+    fetched.set(t.url, cues);
+  }
+  return cues;
 }
 
 async function readTrack(t: Track) {
@@ -54,6 +77,22 @@ async function readTrack(t: Track) {
   } catch (e) {
     log(`Track ${t.name} (${t.language}): failed: ${e}`);
   }
+}
+
+/** Prime's track to sync files to, or undefined if there is none that belongs to this video. */
+async function reference(duration: number): Promise<Reference | undefined> {
+  const track = referenceTrack();
+  if (!track) return undefined;
+  let cues: Cue[];
+  try {
+    cues = await cuesOf(track);
+  } catch {
+    return undefined; // readTrack logged it
+  }
+  // E.g. a trailer's track list while the film plays.
+  const wrong = Number.isFinite(duration) && lengthMismatch(cues, duration);
+  if (wrong) log(`Track ${track.name} is not this video's (${wrong}); not syncing to it.`);
+  return cues.length && !wrong ? { track, cues } : undefined;
 }
 
 function describe(pieces: Piece[]): string {
@@ -66,30 +105,210 @@ function describe(pieces: Piece[]): string {
     .join('; ');
 }
 
-async function loadFile(f: File) {
+function sync(ref: Reference, cues: Cue[]): { cues: Cue[]; rating: Rating } {
+  const t0 = performance.now();
+  const r = syncToReference(ref.cues, cues);
+  const how = r.rating === 'poor' ? '' : ` (${describe(r.pieces)})`;
+  log(`  synced to ${ref.track.name} in ${Math.round(performance.now() - t0)} ms: ${r.rating}${how}`);
+  return r;
+}
+
+/** Put cues on the video and say how well they fit. `rating` undefined: not synced (no Prime track). */
+function display(cues: Cue[], name: string, rating: Rating | undefined, note?: string) {
+  overlay.setCues(cues);
+  card.on = true;
+  const text =
+    rating === undefined ? 'Shown as is · not synced'
+    : good(rating) ? `In time · ${rating}`
+    : rating === 'uncertain' ? 'Shown · timing uncertain'
+    : 'Shown as is · does not match Prime’s timing';
+  const why = rating === undefined ? 'Prime has no subtitle track here to sync to.' : '';
+  card.show({ kind: 'status', tone: good(rating) ? 'ok' : 'warn', text, detail: [name, why, note].filter(Boolean).join('\n') });
+}
+
+// --- Finding subtitles on OpenSubtitles --------------------------------------------------
+
+const languageNames = new Intl.DisplayNames(['en'], { type: 'language' });
+const languageName = (code: string) => {
   try {
-    const cues = parse(await f.text());
+    return languageNames.of(code) ?? code;
+  } catch {
+    return code;
+  }
+};
+
+async function send<R>(req: BgRequest): Promise<R> {
+  const res = (await chrome.runtime.sendMessage(req)) as R | undefined;
+  if (res === undefined) throw new Error('no answer from the SubFix background');
+  return res;
+}
+
+const failed = (e: unknown) => ({ ok: false as const, error: String(e) });
+const memoryKey = (g: TitleGuess) => `title:${g.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')}|${g.year ?? ''}`;
+
+/** Search, try files and show the first that fits (see chooseFile), reporting progress on the card. */
+async function findSubtitles(guess: TitleGuess) {
+  const t0 = performance.now();
+  const id = ++runId;
+  const stale = () => id !== runId;
+  busy = true;
+  try {
+    const settings = await loadSettings();
+    if (stale()) return;
+    if (!settings.apiKey) return card.show(NO_KEY);
+    const playing = guess.episode ? guess : guessTitle();
+    if (playing?.episode) return card.show(episodeView(playing));
+    const label = titleText(guess);
+    const key = memoryKey(guess);
+    const duration = mainVideo()?.duration ?? NaN;
+    const ref = await reference(duration);
+    if (stale()) return;
+    log(`${label}: searching ${settings.languages.join('/')}${ref ? `, syncing to ${ref.track.name}` : ', no Prime track to sync to'}`);
+    const outcome = await chooseFile(
+      { year: guess.year, languages: settings.languages, duration },
+      {
+        search: () => send<SearchResponse>({ type: 'search', title: guess.title, year: guess.year, languages: settings.languages }).catch(failed),
+        download: (fileId) => send<DownloadResponse>({ type: 'download', fileId }).catch(failed),
+        sync: ref && ((cues) => sync(ref, cues)),
+        load: async () => ((await chrome.storage.local.get(key))[key] as Memory | undefined) ?? { misfits: [] },
+        save: (memory) => chrome.storage.local.set({ [key]: memory }),
+        step: (s) => card.show(stepView(s, label)),
+        log,
+        stale,
+      },
+    );
+    if (stale()) return;
+    report(outcome, guess, settings, t0);
+  } finally {
+    if (!stale()) busy = false;
+  }
+}
+
+function stepView(s: Step, label: string): View {
+  if (s.kind === 'reuse') return { kind: 'status', tone: 'busy', text: 'Loading the file you had last time…', detail: s.file.release };
+  if (s.kind === 'search') return { kind: 'status', tone: 'busy', text: 'Searching…', detail: label };
+  return { kind: 'status', tone: 'busy', text: `Trying ${s.n} of ${s.total}…`, detail: s.file.release };
+}
+
+function report(o: Outcome, guess: TitleGuess, settings: Settings, t0: number) {
+  const label = titleText(guess);
+  const retry = { kind: 'status', retry: guess } as const;
+  switch (o.kind) {
+    case 'shown': {
+      const left = o.remaining !== undefined && o.remaining <= 2 ? `${o.remaining} downloads left today` : '';
+      display(o.cues, o.file.release, o.rating, left);
+      log(`Showing ${o.file.release} (${o.file.language}) ${seconds(t0)} after the click: ${o.rating ?? 'not synced'}; ${o.downloads} new download(s).`);
+      return;
+    }
+    case 'no-film':
+      return card.show({ ...retry, tone: 'warn', text: 'Start playing the film, then search again.' });
+    case 'search-failed':
+      log(`${label}: search failed: ${o.error}`);
+      return card.show({ ...retry, tone: 'error', text: 'Search failed', detail: o.error, settings: true });
+    case 'no-results': {
+      const languages = settings.languages.map(languageName).join(' or ');
+      return card.show({ ...retry, tone: 'warn', text: `No ${languages} subtitles found for ${label}.` });
+    }
+    case 'quota':
+      log(`${label}: download limit reached.`);
+      return card.show(quotaView(settings, o.error));
+    case 'no-fit':
+      log(`${label}: nothing fits; ${o.downloads} new download(s), ${o.untried} file(s) left to try.`);
+      return card.show(
+        o.untried
+          ? { ...retry, tone: 'warn', text: 'No file fits this video yet.', detail: 'Search again to try the next files.' }
+          : { ...retry, tone: 'warn', text: 'No file found fits this video.', detail: 'Another film or cut? Check the title and year.' },
+      );
+    case 'download-failed':
+      return card.show({ ...retry, tone: 'error', text: 'Download failed', detail: o.error });
+  }
+}
+
+const NO_KEY: View = {
+  kind: 'status',
+  tone: 'warn',
+  text: 'Add your OpenSubtitles API key',
+  detail: 'SubFix searches OpenSubtitles with your own free key.',
+  settings: true,
+};
+
+function episodeView(guess: TitleGuess): View {
+  const detail = `${guess.title} is a series. SubFix only finds subtitles for films so far; Load file… still works.`;
+  return { kind: 'status', tone: 'warn', text: 'Series episodes aren’t supported yet', detail };
+}
+
+/** `message`: OpenSubtitles' own words, e.g. when the limit resets. */
+function quotaView(settings: Settings, message: string): View {
+  const login = settings.token ? '' : '\nWithout an account you get 5 files a day; log in with a free account in settings for 20.';
+  return { kind: 'status', tone: 'error', text: 'Daily download limit reached', detail: message + login, settings: !settings.token };
+}
+
+// --- Card actions -----------------------------------------------------------------------
+
+async function loadFile(f: File) {
+  const id = ++runId;
+  busy = true;
+  try {
+    card.show({ kind: 'status', tone: 'busy', text: 'Syncing…', detail: f.name });
+    const text = await f.text();
+    if (id !== runId) return;
+    const cues = parseSubtitles(text);
     log(`File ${f.name}: ${summary(cues)}`);
-    const track = referenceTrack();
-    const ref = track && (await cuesOf(track));
-    if (!track || !ref || !tracks.includes(track)) {
+    if (!cues.length) return card.show({ kind: 'status', tone: 'error', text: 'No subtitle lines found', detail: f.name });
+    const ref = await reference(mainVideo()?.duration ?? NaN);
+    if (id !== runId) return;
+    if (!ref) {
       log('No Prime track to sync against; showing the file as is.');
-      overlay.setCues(cues);
-      return;
+      return display(cues, f.name, undefined);
     }
-    const t0 = performance.now();
-    const r = syncToReference(ref, cues);
-    const ms = Math.round(performance.now() - t0);
-    if (r.rating === 'poor') {
-      log(`Synced to ${track.name} in ${ms} ms: poor fit, likely another film or cut. Showing the file as is.`);
-      overlay.setCues(cues);
-      return;
-    }
-    log(`Synced to ${track.name} in ${ms} ms: ${r.rating} (${describe(r.pieces)}). Showing on video.`);
-    overlay.setCues(r.cues);
+    const r = sync(ref, cues);
+    display(r.rating === 'poor' ? cues : r.cues, f.name, r.rating);
   } catch (e) {
     log(`File ${f.name}: failed: ${e}`);
+    card.show({ kind: 'status', tone: 'error', text: 'Could not read the file', detail: String(e) });
+  } finally {
+    if (id === runId) busy = false;
   }
+}
+
+function turnOff() {
+  runId++;
+  busy = false;
+  overlay.clear();
+  card.on = false;
+  log('Subtitles off.');
+  void start();
+}
+
+/** × while working: show nothing from that search. */
+function closed() {
+  if (!busy) return;
+  runId++;
+  busy = false;
+  log('Closed; search cancelled.');
+}
+
+function openSettings() {
+  chrome.runtime.sendMessage({ type: 'open-options' } satisfies BgRequest).catch(() => {});
+}
+
+/** The first question: the API key if missing, else "Is this <title>?" (or the title form). */
+async function start() {
+  const settings = await loadSettings();
+  if (busy || card.on) return;
+  const guess = guessTitle();
+  card.show(!settings.apiKey ? NO_KEY : guess?.episode ? episodeView(guess) : guess ? { kind: 'ask', guess } : { kind: 'form' });
+}
+
+/** Another title's tracks: drop what belongs to the last one. */
+function newTitle() {
+  fetched.clear();
+  shownTrack = undefined;
+  runId++;
+  busy = false;
+  overlay.clear();
+  card.on = false;
+  if (card.isOpen) void start();
 }
 
 window.addEventListener('message', (e: MessageEvent<HookMessage>) => {
@@ -99,12 +318,13 @@ window.addEventListener('message', (e: MessageEvent<HookMessage>) => {
     pending.get(m.id)?.(m);
     pending.delete(m.id);
   } else if (m.type === 'tracks') {
-    // A new list means a new title (or a replay): start over.
+    // Prime fetches playback resources several times per film: only a different list is a new title.
+    const paths = (list: Track[]) => list.map((t) => path(t.url)).sort().join('\n');
+    if (paths(m.tracks) === paths(tracks)) return;
+    const first = !tracks.length;
     tracks = m.tracks;
-    fetched.clear();
-    shownTrack = undefined;
     log(`Found ${tracks.length} subtitle tracks in ${path(m.endpoint)}: ${tracks.map((t) => t.language).join(', ')}`);
-    panel?.setTracks(tracks);
+    if (!first) newTitle();
   } else if (m.type === 'track-used') {
     const t = tracks.find((x) => path(x.url) === path(m.url));
     if (t && !isForced(t) && t !== shownTrack) {
@@ -112,16 +332,17 @@ window.addEventListener('message', (e: MessageEvent<HookMessage>) => {
       log(`Prime is showing ${t.name}; files sync to it.`);
       readTrack(t);
     }
-  } else {
+  } else if (m.type === 'resources-without-tracks') {
     log(`Playback resources without subtitle tracks (${path(m.endpoint)}); top-level keys: ${m.keys.join(', ')}`);
   }
 });
 
 chrome.runtime.onMessage.addListener((msg) => {
   if (msg !== 'toggle-panel' || window !== window.top) return;
-  if (!panel) {
-    panel = new Panel(readTrack, loadFile);
-    panel.setTracks(tracks);
-  }
-  panel.toggle();
+  if (card.toggle() && !busy && !card.on) void start();
+});
+
+// The API key was just saved in the options page: move on to the title question.
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.settings && card.isOpen && card.view === NO_KEY) void start();
 });

@@ -6,6 +6,7 @@ const options = {
     hook: 'src/page/hook.ts',
     content: 'src/content/main.ts',
     background: 'src/background.ts',
+    options: 'src/options.ts',
   },
   outdir: 'dist',
   bundle: true,

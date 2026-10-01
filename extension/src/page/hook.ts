@@ -1,8 +1,8 @@
 // Runs in the page's own JS world at document_start, before the player loads.
-// Watches the player's playback-resources responses for the subtitle track list,
+// Watches the player's playback-resources responses for the subtitle track list and the title's catalog entry,
 // notes which listed track the player fetches (the one it shows),
 // and fetches a track on request with the page's own fetch (same CORS as the player).
-import type { ContentMessage, HookMessage, Track } from './messages.ts';
+import type { CatalogEntry, ContentMessage, HookMessage, Track } from './messages.ts';
 
 const RESOURCES = /playbackresources/i;
 const SUBTITLE_FILE = /\.(dfxp|ttml2?|xml|vtt|srt)(\?|$)/i;
@@ -36,6 +36,20 @@ function findTracks(node: unknown, parentKey: string, out: Map<string, Track>) {
   for (const [k, v] of Object.entries(o)) findTracks(v, k, out);
 }
 
+/** Collect the scalar fields of every `catalog` object that has a title, in document order. */
+function findCatalog(node: unknown, parentKey: string, out: CatalogEntry[]) {
+  if (Array.isArray(node)) {
+    for (const v of node) findCatalog(v, parentKey, out);
+    return;
+  }
+  if (!node || typeof node !== 'object') return;
+  const o = node as Record<string, unknown>;
+  if (/^catalog$/i.test(parentKey) && typeof o.title === 'string') {
+    out.push(Object.fromEntries(Object.entries(o).filter(([, v]) => typeof v !== 'object')) as CatalogEntry);
+  }
+  for (const [k, v] of Object.entries(o)) findCatalog(v, k, out);
+}
+
 function inspect(endpoint: string, body: unknown) {
   if (typeof body === 'string') {
     try {
@@ -44,6 +58,9 @@ function inspect(endpoint: string, body: unknown) {
       return;
     }
   }
+  const catalog: CatalogEntry[] = [];
+  findCatalog(body, '', catalog);
+  if (catalog.length) post({ source: 'subfix-hook', type: 'catalog', entries: catalog.slice(0, 4) });
   const tracks = new Map<string, Track>();
   findTracks(body, '', tracks);
   for (const url of tracks.keys()) trackPaths.add(path(url));

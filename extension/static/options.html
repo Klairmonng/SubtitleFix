@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SubFix settings</title>
+  <style>
+    :root { color-scheme: light dark; --bg: #fff; --fg: #1c1c1e; --muted: #6b6b70; --line: #d8d8dc; --accent: #2d6cdf; --warn-bg: #fff4d6; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #1c1c1e; --fg: #eee; --muted: #9a9aa0; --line: #3a3a3c; --accent: #4a86f0; --warn-bg: #3a3218; }
+    }
+    body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, Arial, sans-serif; }
+    main { max-width: 560px; margin: 0 auto; padding: 24px 16px 48px; }
+    h1 { font-size: 22px; margin: 0 0 20px; }
+    h2 { font-size: 16px; margin: 0 0 6px; }
+    section { padding: 16px 0; border-top: 1px solid var(--line); }
+    .hint { color: var(--muted); font-size: 13px; margin: 0 0 10px; }
+    label { display: block; margin: 0 0 10px; }
+    label span { display: inline-block; min-width: 130px; }
+    input, select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; }
+    select option { background: var(--bg); }
+    input.wide { width: 100%; box-sizing: border-box; font-family: ui-monospace, monospace; }
+    button { font: inherit; padding: 6px 16px; border: 0; border-radius: 6px; background: var(--accent); color: #fff; cursor: pointer; }
+    button.plain { background: transparent; color: var(--accent); padding: 6px 4px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .status { min-height: 1.5em; margin: 0; font-size: 14px; }
+    #access { background: var(--warn-bg); border: 0; border-radius: 8px; padding: 12px 14px; margin-bottom: 16px; }
+    #access p { margin: 0 0 8px; }
+    .account { margin-top: 16px; }
+    .account .row + .row { margin-top: 8px; }
+    a { color: var(--accent); }
+  </style>
+</head>
+<body>
+<main>
+  <h1>SubFix settings</h1>
+
+  <div id="access" hidden>
+    <p>SubFix needs your permission to reach OpenSubtitles before it can find subtitles.</p>
+    <button id="grant" type="button">Grant access to OpenSubtitles</button>
+  </div>
+
+  <form id="settings">
+    <section>
+      <h2>Subtitle language</h2>
+      <p class="hint">Most wanted first.</p>
+      <label><span>First choice</span> <select id="lang1"></select></label>
+      <label><span>Second choice</span> <select id="lang2"><option value="">None</option></select></label>
+    </section>
+    <section>
+      <h2>OpenSubtitles API key</h2>
+      <p class="hint">Free: log in at <a href="https://www.opensubtitles.com/en/consumers" target="_blank" rel="noopener">opensubtitles.com → API consumers</a>, create a consumer and paste its API key here.</p>
+      <input id="apiKey" class="wide" autocomplete="off" spellcheck="false" placeholder="API key">
+    </section>
+    <div class="row"><button type="submit">Save</button> <span id="saved" class="status" role="status"></span></div>
+  </form>
+
+  <section class="account">
+    <h2>OpenSubtitles account (optional)</h2>
+    <p class="hint">Without an account you can download 5 files a day; with a free account, 20. Your password is only sent to OpenSubtitles to log in. It is not stored.</p>
+    <form id="login" class="row">
+      <input id="username" autocomplete="username" placeholder="Username" required>
+      <input id="password" type="password" autocomplete="current-password" placeholder="Password" required>
+      <button type="submit">Log in</button>
+    </form>
+    <div class="row"><p id="account" class="status" role="status"></p> <button id="logout" class="plain" type="button" hidden>Log out</button></div>
+  </section>
+</main>
+<script src="options.js"></script>
+</body>
+</html>

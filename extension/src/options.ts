@@ -1,0 +1,87 @@
+// Options page: subtitle languages, OpenSubtitles API key and optional account, host access (Firefox).
+import type { BgRequest, LoginResponse } from './shared/bg-messages.ts';
+import { loadSettings, saveSettings } from './shared/settings.ts';
+
+/** OpenSubtitles codes offered, most used first. */
+const LANGUAGES = [
+  'en', 'nl', 'de', 'fr', 'es', 'it', 'pt-PT', 'pt-BR', 'sv', 'da', 'no', 'fi', 'pl', 'cs', 'hu', 'ro',
+  'el', 'tr', 'ru', 'uk', 'ar', 'he', 'hi', 'id', 'vi', 'th', 'ja', 'ko', 'zh-CN', 'zh-TW',
+];
+const ORIGINS = chrome.runtime.getManifest().host_permissions ?? [];
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const lang1 = $<HTMLSelectElement>('lang1');
+const lang2 = $<HTMLSelectElement>('lang2');
+const apiKey = $<HTMLInputElement>('apiKey');
+const saved = $('saved');
+const account = $('account');
+const logout = $('logout');
+
+const names = new Intl.DisplayNames(['en'], { type: 'language' });
+for (const code of LANGUAGES) {
+  lang1.add(new Option(names.of(code) ?? code, code));
+  lang2.add(new Option(names.of(code) ?? code, code));
+}
+
+async function show() {
+  const s = await loadSettings();
+  lang1.value = s.languages[0] ?? 'en';
+  lang2.value = s.languages[1] ?? '';
+  apiKey.value = s.apiKey;
+  account.textContent = s.token ? `Logged in${s.username ? ` as ${s.username}` : ''}.` : 'Not logged in.';
+  logout.hidden = !s.token;
+}
+
+async function save() {
+  const languages = [...new Set([lang1.value, lang2.value].filter(Boolean))];
+  await saveSettings({ languages, apiKey: apiKey.value.trim() });
+}
+
+async function checkAccess() {
+  $('access').hidden = await chrome.permissions.contains({ origins: ORIGINS });
+}
+
+$('grant').addEventListener('click', () => {
+  // Must be called straight from the click (a user gesture), before any await.
+  chrome.permissions.request({ origins: ORIGINS }).then(checkAccess, checkAccess);
+});
+
+$('settings').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  await save();
+  saved.textContent = apiKey.value.trim() ? 'Saved.' : 'Saved. Add an API key to search for subtitles.';
+});
+
+$('login').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const username = $<HTMLInputElement>('username');
+  const password = $<HTMLInputElement>('password');
+  if (!apiKey.value.trim()) {
+    account.textContent = 'Add your API key first.';
+    return;
+  }
+  await save(); // the login needs the API key
+  account.textContent = 'Logging in…';
+  let res: LoginResponse;
+  try {
+    res = await chrome.runtime.sendMessage({ type: 'login', username: username.value.trim(), password: password.value } satisfies BgRequest);
+  } catch (err) {
+    res = { ok: false, error: String(err) };
+  }
+  password.value = '';
+  if (!res?.ok) {
+    account.textContent = `Login failed: ${res?.error ?? 'no answer'}`;
+    return;
+  }
+  await show();
+  if (res.allowedDownloads !== undefined) account.textContent += ` ${res.allowedDownloads} downloads a day.`;
+});
+
+logout.addEventListener('click', async () => {
+  await chrome.storage.local.remove('os-login'); // the background's token + API host (background/opensubtitles.ts)
+  await saveSettings({ username: '', token: '' });
+  await show();
+});
+
+void show();
+void checkAccess();
