@@ -5,7 +5,7 @@
 | Phase | State |
 |---|---|
 | 1. Prime proof | Go: tracks read for 2 languages on 2 titles; overlay in time |
-| 2. Sub-to-sub sync engine | Works on real Prime (Fall, 2022: excellent, in time) |
+| 2. Sub-to-sub sync engine | Done: works on real Prime (Fall, 2022: excellent, one piece, in time) |
 | 3. Detection + search | Not started |
 | 4. Audio path | Not started |
 | 5. More sites + polish | Not started |
@@ -39,6 +39,7 @@ Results (`npm test`, 134 pass, 1 skipped):
 - No real subtitle files in the tests: downloading the CC-BY Blender subtitles was blocked here. `test/fixtures/README.md` says how to add some; `SUBFIX_FIXTURES_DIR=<folder>` points the tests at a folder of `<film>.<lang>.srt` files (e.g. your testkit).
 
 Real Prime (your test, Chrome, 2026-10-01): Fall (2022) English SRT (1141 cues) synced to Prime's French track (887 cues) in 117 ms, rated excellent, ×1.0417 (25 → 24 fps) +6.5 s, in time on screen. This also confirms Prime's track times map straight onto `video.currentTime`. It was split into 6 pieces with offsets within 0.3 s of each other (subtitler jitter, not cuts); pieces closer than a real cut now merge. It synced to French instead of the Dutch track you had on; it now uses the track Prime is showing.
+- Retest after both fixes: synced to Prime's Dutch track (873 cues) in 107 ms, excellent, one piece ×1.0417 +6.42 s, in time.
 
 Known limits:
 - Clips under ~10 min with fewer than 20 matched lines rate `uncertain` even when right.
