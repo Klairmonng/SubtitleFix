@@ -1,5 +1,5 @@
 /** Where our UI must live so it stays visible: inside the fullscreen element when there is one. */
-export function mountTarget(): Element {
+function mountTarget(): Element {
   const fs = document.fullscreenElement;
   return fs && !(fs instanceof HTMLVideoElement) ? fs : document.documentElement;
 }
@@ -17,5 +17,10 @@ export function createHost(): { host: HTMLElement; root: ShadowRoot } {
   for (const type of ['click', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'dblclick', 'keydown', 'keyup', 'keypress']) {
     host.addEventListener(type, (e) => e.stopPropagation());
   }
-  return { host, root: host.attachShadow({ mode: 'open' }) };
+  // Closed, and only the user's own clicks and keys count: page scripts must not press Yes and spend download quota.
+  const root = host.attachShadow({ mode: 'closed' });
+  for (const type of ['click', 'submit', 'keydown', 'keyup', 'keypress']) {
+    root.addEventListener(type, (e) => e.isTrusted || e.stopImmediatePropagation(), true);
+  }
+  return { host, root };
 }

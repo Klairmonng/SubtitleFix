@@ -21,6 +21,8 @@ interface CardActions {
   loadFile(file: File): void;
   turnOff(): void;
   openSettings(): void;
+  /** The × was pressed. */
+  closed(): void;
 }
 
 export const titleText = (g: TitleGuess) => (g.year ? `${g.title} (${g.year})` : g.title);
@@ -93,7 +95,7 @@ export class Card {
         { className: 'card' },
         h('div', { className: 'head' },
           h('span', { className: 'brand' }, 'SubFix'),
-          h('button', { className: 'x', title: 'Close', ariaLabel: 'Close', onclick: () => this.close() }, '×'),
+          h('button', { className: 'x', title: 'Close', ariaLabel: 'Close', onclick: () => (this.close(), actions.closed()) }, '×'),
         ),
         this.main,
         h('div', { className: 'foot' },

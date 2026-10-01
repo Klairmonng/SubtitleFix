@@ -78,6 +78,7 @@ $('login').addEventListener('submit', async (e) => {
 });
 
 logout.addEventListener('click', async () => {
+  await chrome.storage.local.remove('os-login'); // the background's token + API host (background/opensubtitles.ts)
   await saveSettings({ username: '', token: '' });
   await show();
 });

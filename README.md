@@ -82,9 +82,9 @@ means no subtitle online matches your version of the video.
 
 ## Browser extension (Prime Video)
 
-The extension reads Prime Video's own subtitle timing and uses it to sync a subtitle file you
-load. Your file is then shown over the video, in time, and Prime's subtitles are hidden. This works
-on primevideo.com and Prime Video on Amazon sites.
+The extension finds subtitles in your language on OpenSubtitles and syncs them to Prime Video's
+own subtitle timing, so they show over the video in time, and Prime's subtitles are hidden. This
+works on primevideo.com and Prime Video on Amazon sites, for films (not series episodes yet).
 
 ### Install
 
@@ -113,14 +113,23 @@ To update, download the new code, run `npm run build` again, and click *Reload* 
 
 ### Use
 
-1. Start a movie or episode on Prime Video.
-2. Click the SubFix icon. A small panel opens on the video.
-3. Click *Load subtitle file…* and pick an `.srt`, `.vtt`, `.ttml` or `.dfxp` file for that title.
-4. The panel shows how well the file fit (*excellent*, *good*, *uncertain* or *poor*). Your
-   subtitles appear in time, including in fullscreen. On *poor*, the file is probably for another
-   movie or cut and is shown unchanged.
+The first time, click the SubFix icon and open *Settings* at the bottom of the card:
+- Pick your subtitle language (and a second one if you like).
+- Paste your OpenSubtitles API key. It's free: log in at opensubtitles.com, open *API consumers*,
+  and create one.
+- Optionally log in with a free OpenSubtitles account: 20 downloads a day instead of 5.
+- In Firefox, click *Grant access to OpenSubtitles* if it shows.
 
-Click the icon again to hide the panel.
+Then:
+1. Start a film on Prime Video. Any of Prime's subtitles can stay on; SubFix uses them for timing.
+2. Click the SubFix icon. The card asks *Is this <Title> (<Year>)?* Click *Yes*, or *No* to type
+   the title and year.
+3. Within a few seconds your subtitles appear in time, including in fullscreen. The card shows
+   the fit (*excellent* or *good*) and the release it used. SubFix remembers that file for the
+   film, so next time it's instant and uses no download.
+
+*Turn off subtitles* brings Prime's own back; × closes the card. If no file fits, *Search* again
+to try the next files. *Load file…* syncs a subtitle file from your computer the same way.
 
 If nothing happens in Firefox, open `about:addons` → SubFix → *Permissions* and allow the Prime
 Video and Amazon sites.
@@ -128,8 +137,9 @@ Video and Amazon sites.
 ## For developers
 
 - Desktop app: `cd app && pip install -e . pytest ruff`, then `ruff check .` and `pytest`.
-- Extension: `cd extension && npm install`, then `npm test` and `npm run typecheck`. Progress and
-  test notes are in `extension/PROGRESS.md`.
+- Extension: `cd extension && npm install`, then `npm test`, `npm run typecheck` and
+  `npm run test:e2e` (browser tests; run `npx playwright install chromium` once first). Progress
+  and test notes are in `extension/PROGRESS.md`.
 
 ## Credits
 

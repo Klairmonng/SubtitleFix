@@ -96,17 +96,17 @@ test('catalog: year from a year field, a tag in the title, or missing', () => {
   assert.deepEqual(catalogGuess([{ title: 'Fall', type: 'MOVIE', runtimeSeconds: 6420, episodeNumber: 0 }]), { title: 'Fall' });
 });
 
-test('catalog: episode gives the series title without a year', () => {
+test('catalog: episode gives the series title without a year, flagged', () => {
   const entries = [
     { title: 'Pilot', type: 'EPISODE', entityType: 'TV Show', episodeNumber: 1, seasonNumber: 1, releaseDate: 1556668800000 },
     { title: 'Season 1', type: 'SEASON', entityType: 'TV Season' },
     { title: 'The Boys', type: 'SHOW', entityType: 'TV Show' },
   ];
-  assert.deepEqual(catalogGuess(entries), { title: 'The Boys' });
+  assert.deepEqual(catalogGuess(entries), { title: 'The Boys', episode: true });
 });
 
 test('catalog: episode without a series entry, no title, or nothing', () => {
-  assert.equal(catalogGuess([{ title: 'Pilot', type: 'EPISODE' }, { title: 'Season 1', type: 'SEASON' }]), undefined);
+  assert.deepEqual(catalogGuess([{ title: 'Pilot', type: 'EPISODE' }, { title: 'Season 1', type: 'SEASON' }]), { title: 'Pilot', episode: true });
   assert.equal(catalogGuess([{ title: 'Prime Video', type: 'MOVIE' }]), undefined);
   assert.equal(catalogGuess([]), undefined);
 });

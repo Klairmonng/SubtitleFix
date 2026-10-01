@@ -6,7 +6,7 @@
 |---|---|
 | 1. Prime proof | Go: tracks read for 2 languages on 2 titles; overlay in time |
 | 2. Sub-to-sub sync engine | Done: works on real Prime (Fall, 2022: excellent, one piece, in time) |
-| 3. Detection + search | Not started |
+| 3. Detection + search | Built, waiting for your test on real Prime + OpenSubtitles |
 | 4. Audio path | Not started |
 | 5. More sites + polish | Not started |
 
@@ -46,32 +46,43 @@ Known limits:
 - Frame-rate drift that isn't one of the listed ratios (e.g. ×1.0005) rates `poor` (desktop has the same gap).
 - Inner pieces shorter than ~14 lines aren't detected.
 
+## Phase 3: movie detection + subtitle search
+
+What it does:
+- `src/content/prime.ts` + `src/core/title.ts`: guesses title and year from Prime's catalog metadata (seen by the page hook), the player title, the detail page or the tab title. Logs `[SubFix] Prime catalog: …` once per title so we can tune it. Episodes are detected and stopped ("not supported yet").
+- `src/content/card.ts`: the toolbar icon opens a card: "Is this Fall (2022)?" Yes / No (type title + year), status lines, × close (also cancels a running search), *Turn off subtitles* (Prime's own come back), *Load file…*, *Settings*.
+- `src/background/opensubtitles.ts`: OpenSubtitles REST v1 search (2 pages max, year in query, machine/AI translations excluded), download (`sub_format: srt`, quota detection, expired login → one anonymous retry), login (password not stored). Searches cached 7 days, downloaded files forever (a cached file never spends quota).
+- `src/core/rank.ts`: metadata ranking before any download: other films dropped when the title matches, year match, language order, AMZN > WEB-DL/WEBRip/NF/DSNP release tags, trusted, downloads; hearing-impaired only as a tie-break.
+- `src/core/choose.ts` (pure): only with a film-length video playing; tries at most 3 new downloads per click in rank order, skips files whose release repeats a misfit or whose year is off, rejects files far longer than the video, stops at the first excellent/good, else keeps the first uncertain. Misfits are remembered per title, so a second click tries the next files. The chosen file is remembered per title, so the next visit is instant with no download.
+- `src/options.ts`: languages (1–2), API key, optional account login/logout, Firefox host-permission button.
+
+Results:
+- `npm test`: 190 pass, 1 skipped (incl. `choose.test.ts` 19, `rank.test.ts`, `opensubtitles.test.ts`, `title.test.ts`).
+- `npm run test:e2e` (headless Chromium, unpacked extension, mocked Prime page and OpenSubtitles): 12/12: no API key, confirm → excellent in fullscreen, turn off + stored file reused without a download, typed title, × cancels, quota, no Prime track, trailer track ignored, Load file…, episode, page scripts can't press buttons, options/logout.
+- `web-ext lint`: 0 errors.
+- Not run here: real OpenSubtitles (blocked in the build container), real Prime, Firefox.
+
 ## Test on Prime
 
-Build:
-1. Install Node 20+. In `extension/`: `npm install`, then `npm run build`.
-2. Load it:
-   - Firefox: open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on…**, pick `extension/dist/manifest.json`. It stays loaded until Firefox restarts. Pin SubFix from the puzzle-piece menu. If nothing happens on Prime, open `about:addons` → SubFix → Permissions and allow the Prime/Amazon sites.
-   - Chrome/Edge: open `chrome://extensions`, turn on Developer mode, **Load unpacked**, pick `extension/dist`. Pin the SubFix icon.
+Build: in `extension/`, `npm install`, `npm run build`, then reload SubFix (`chrome://extensions` → reload, or `about:debugging` → Reload).
 
-Test A, reading tracks (2 titles):
-1. Open a Prime title page, press F12 (Firefox: Ctrl+Shift+K), go to Console, type `SubFix` in the filter box.
-2. Turn on Prime's subtitles (e.g. Dutch) and start playback. Expect `[SubFix] Found N subtitle tracks …`, `[SubFix] Prime is showing Nederlands; files sync to it.` and a `[SubFix] Track … N cues, first …, last …` line.
-3. Click the SubFix icon. Click **Read** on a second language. Expect another `Track …` line.
-4. Repeat on a second title.
+Setup:
+1. Click the SubFix icon → *Settings* at the bottom of the card. Pick English (and a second language if you like), paste your OpenSubtitles API key, Save. Optionally log in with your OpenSubtitles account. In Firefox, click *Grant access to OpenSubtitles* if it shows.
 
-Test B, overlay + sync (Phase 2):
-1. On Fall, click the SubFix icon, click **Load subtitle file…** and pick `Fall 2022.en-en.srt` (or any `.srt` for the title).
-2. Expect `[SubFix] Synced to <the track Prime is showing> in N ms: excellent (…). Showing on video.` (or `good`). The part in brackets is the correction applied, e.g. `×1.0427, +3.20 s` for a 25 fps release. Lines appear at the bottom of the video, in time, and Prime's own subtitles disappear.
-3. Go fullscreen. The lines must still show. Pause, seek back and forward: the lines must follow.
+Test (done when: a film with only Dutch subtitles on Prime shows English subtitles in time within ~5 s of pressing the button):
+1. Open Fall (2022), turn on Prime's Dutch subtitles, start playing. Open the console (F12; Firefox Ctrl+Shift+K), filter on `SubFix`.
+2. Click the SubFix icon. Expect "Is this Fall (2022)?". Click *Yes*.
+3. Expect "In time · excellent" (or good) with a release name, and English lines in time, also in fullscreen.
+4. Click *Turn off subtitles* (Prime's Dutch come back), then *Yes* again: it should be instant and say it loaded the file from last time.
+5. Repeat on a second film.
 
 Report back:
-- Which browser and version you tested in.
-- The `[SubFix]` console lines for both titles (copy/paste).
-- If no `Found … tracks` line: any `Playback resources without subtitle tracks …` line, and the site URL you used (primevideo.com or amazon.xx).
-- The `Synced to …` line and whether the lines are in time from start to end of the film.
-- Overlay: visible in fullscreen (yes/no), follows pause/seek (yes/no), Prime's subtitles hidden (yes/no), and a screenshot if something looks wrong.
+- Browser and version.
+- The `[SubFix]` console lines (they include the time from click to subtitles, each file tried and its rating, and the `Prime catalog:` line).
+- Whether the title/year guess was right, and how many seconds until subtitles showed.
+- Anything confusing on the card; a screenshot if something looks wrong.
 
 ## Open work
-- The test panel is temporary; it is replaced by the real UI in Phase 3.
+- Series episodes: detection stops them; search is movie-only.
+- Subtitle size, position and colours; ±0.1 s / ±1 s nudge hotkeys (planned after Phase 3).
 - Phase 4 on Firefox: `chrome.tabCapture` doesn't exist there. Prime doesn't need audio (it has its own tracks). For other sites, Firefox needs another audio source, e.g. `captureStream()` / Web Audio on the `<video>`, which only works on non-DRM video.

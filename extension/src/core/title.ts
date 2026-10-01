@@ -1,9 +1,10 @@
 /** Cleaning of movie titles scraped from streaming pages. Pure: no DOM. */
 
-/** A cleaned title and its release year, when one was found. */
-export interface ParsedTitle {
+/** A cleaned title and its release year, when one was found. `episode`: a series episode, `title` is the series'. */
+interface ParsedTitle {
   title: string;
   year?: number;
+  episode?: boolean;
 }
 
 const SITE = String.raw`(?:Amazon\.[a-z.]+|(?:Amazon )?Prime Video)`;
@@ -56,15 +57,15 @@ const kind = (e: Record<string, unknown>) => `${e.type} ${e.entityType}`;
 
 /**
  * The title from the catalog entries in Prime's playback resources: the title played first,
- * then (for episodes) its season and series. Episodes give the series title and no year.
+ * then (for episodes) its season and series. Episodes give the series title (else their own) and no year.
  */
 export function catalogGuess(entries: readonly Record<string, unknown>[]): ParsedTitle | undefined {
   const [main, ...ancestors] = entries;
   if (!main) return undefined;
   if (/episode/i.test(kind(main))) {
     const series = ancestors.find((e) => /show|series/i.test(kind(e)));
-    const parsed = series && parseTitle(String(series.title));
-    return parsed && { title: parsed.title };
+    const parsed = parseTitle(String((series ?? main).title));
+    return parsed && { title: parsed.title, episode: true };
   }
   const parsed = parseTitle(String(main.title));
   if (!parsed) return undefined;

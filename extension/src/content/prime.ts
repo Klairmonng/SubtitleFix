@@ -5,6 +5,8 @@ import type { CatalogEntry, HookMessage } from '../page/messages.ts';
 export interface TitleGuess {
   title: string;
   year?: number;
+  /** A series episode (`title` is the series'): the search covers films only. */
+  episode?: boolean;
 }
 
 /** From the latest playback-resources response the page hook saw. */
