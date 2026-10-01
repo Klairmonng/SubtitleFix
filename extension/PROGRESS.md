@@ -2,7 +2,7 @@
 
 ## Status
 
-Version 0.1.3. `package.json` holds it (bump with `npm version patch` or `npm version minor --no-git-tag-version`); the build copies it into the manifest.
+Version 0.2.0. `package.json` holds it (bump with `npm version patch` or `npm version minor --no-git-tag-version`); the build copies it into the manifest.
 
 | Phase | State |
 |---|---|
