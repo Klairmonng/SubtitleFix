@@ -1,0 +1,37 @@
+{
+  "manifest_version": 3,
+  "name": "SubFix",
+  "version": "0.1.0",
+  "description": "Correctly timed subtitles in your language over web video.",
+  "action": { "default_title": "SubFix" },
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.primevideo.com/*",
+        "*://*.amazon.com/*", "*://*.amazon.co.uk/*", "*://*.amazon.de/*",
+        "*://*.amazon.nl/*", "*://*.amazon.fr/*", "*://*.amazon.it/*",
+        "*://*.amazon.es/*", "*://*.amazon.ca/*", "*://*.amazon.com.au/*",
+        "*://*.amazon.co.jp/*", "*://*.amazon.in/*", "*://*.amazon.com.br/*",
+        "*://*.amazon.com.mx/*", "*://*.amazon.se/*", "*://*.amazon.pl/*",
+        "*://*.amazon.com.be/*"
+      ],
+      "js": ["hook.js"],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "*://*.primevideo.com/*",
+        "*://*.amazon.com/*", "*://*.amazon.co.uk/*", "*://*.amazon.de/*",
+        "*://*.amazon.nl/*", "*://*.amazon.fr/*", "*://*.amazon.it/*",
+        "*://*.amazon.es/*", "*://*.amazon.ca/*", "*://*.amazon.com.au/*",
+        "*://*.amazon.co.jp/*", "*://*.amazon.in/*", "*://*.amazon.com.br/*",
+        "*://*.amazon.com.mx/*", "*://*.amazon.se/*", "*://*.amazon.pl/*",
+        "*://*.amazon.com.be/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_start"
+    }
+  ]
+}
