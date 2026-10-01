@@ -5,7 +5,7 @@ import { createHost, keepMounted } from './mount.ts';
 const HIDE_NATIVE = '.atvwebplayersdk-captions-overlay { display: none !important; }';
 
 /** The biggest video on the page that has media loaded. */
-function mainVideo(): HTMLVideoElement | undefined {
+export function mainVideo(): HTMLVideoElement | undefined {
   let best: HTMLVideoElement | undefined;
   let bestArea = 0;
   for (const v of document.querySelectorAll('video')) {
@@ -49,6 +49,17 @@ export class Overlay {
     this.shown = -1;
     document.head.appendChild(this.hideStyle);
     if (!this.frame) this.tick();
+  }
+
+  /** Remove our lines and show Prime's own captions again. */
+  clear() {
+    cancelAnimationFrame(this.frame);
+    this.frame = 0;
+    this.cues = [];
+    this.shown = -1;
+    this.box.hidden = true;
+    this.host.remove();
+    this.hideStyle.remove();
   }
 
   private tick = () => {

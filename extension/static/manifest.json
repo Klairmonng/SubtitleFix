@@ -4,8 +4,11 @@
   "version": "0.1.0",
   "description": "Correctly timed subtitles in your language over web video.",
   "action": { "default_title": "SubFix" },
+  "options_ui": { "page": "options.html", "open_in_tab": true },
+  "permissions": ["storage", "unlimitedStorage"],
+  "host_permissions": ["https://*.opensubtitles.com/*"],
   "background": { "service_worker": "background.js", "scripts": ["background.js"] },
-  "browser_specific_settings": { "gecko": { "id": "subfix@subtitlefix", "strict_min_version": "140.0", "data_collection_permissions": { "required": ["none"] } } },
+  "browser_specific_settings": { "gecko": { "id": "subfix@subtitlefix", "strict_min_version": "140.0", "data_collection_permissions": { "required": ["websiteContent", "authenticationInfo"] } } },
   "content_scripts": [
     {
       "matches": [
