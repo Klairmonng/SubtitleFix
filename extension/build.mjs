@@ -10,7 +10,7 @@ const options = {
   outdir: 'dist',
   bundle: true,
   format: 'iife',
-  target: 'chrome120',
+  target: ['chrome120', 'firefox140'],
   logLevel: 'info',
 };
 

@@ -4,7 +4,8 @@
   "version": "0.1.0",
   "description": "Correctly timed subtitles in your language over web video.",
   "action": { "default_title": "SubFix" },
-  "background": { "service_worker": "background.js" },
+  "background": { "service_worker": "background.js", "scripts": ["background.js"] },
+  "browser_specific_settings": { "gecko": { "id": "subfix@subtitlefix", "strict_min_version": "140.0", "data_collection_permissions": { "required": ["none"] } } },
   "content_scripts": [
     {
       "matches": [

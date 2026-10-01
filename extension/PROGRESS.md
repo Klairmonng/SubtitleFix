@@ -21,16 +21,19 @@ What it does:
 Results so far:
 - Unit tests (`npm test`): 5/5 pass (SRT, VTT, TTML ticks/frames/offsets, cue lookup).
 - Mock Prime page in headless Chromium: 2 tracks found from a `GetVodPlaybackResources` XHR, both parsed, SRT shown over the video in fullscreen, native caption layer hidden.
-- Real Prime: not tested yet.
+- One build runs in Chrome/Edge (and other Chromium browsers) and Firefox 140+. `web-ext lint`: 0 errors; 2 expected warnings (Firefox ignores `service_worker` and uses `scripts`; Firefox for Android not targeted).
+- Real Prime: not tested yet. Firefox not run here (no Firefox in the build container).
 
 ### Test on Prime
 
 Build:
 1. Install Node 20+. In `extension/`: `npm install`, then `npm run build`.
-2. Chrome or Edge: open `chrome://extensions`, turn on Developer mode, **Load unpacked**, pick `extension/dist`. Pin the SubFix icon.
+2. Load it:
+   - Firefox: open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on…**, pick `extension/dist/manifest.json`. It stays loaded until Firefox restarts. Pin SubFix from the puzzle-piece menu. If nothing happens on Prime, open `about:addons` → SubFix → Permissions and allow the Prime/Amazon sites.
+   - Chrome/Edge: open `chrome://extensions`, turn on Developer mode, **Load unpacked**, pick `extension/dist`. Pin the SubFix icon.
 
 Test A, reading tracks (2 titles):
-1. Open a Prime title page, press F12, go to Console, type `SubFix` in the filter box.
+1. Open a Prime title page, press F12 (Firefox: Ctrl+Shift+K), go to Console, type `SubFix` in the filter box.
 2. Start playback. Expect `[SubFix] Found N subtitle tracks …` and one `[SubFix] Track … N cues, first …, last …` line.
 3. Click the SubFix icon. Click **Read** on a second language. Expect another `Track …` line.
 4. Repeat on a second title.
@@ -41,6 +44,7 @@ Test B, overlay:
 3. Go fullscreen. The lines must still show. Pause, seek back and forward: the lines must follow.
 
 Report back:
+- Which browser and version you tested in.
 - The `[SubFix]` console lines for both titles (copy/paste).
 - If no `Found … tracks` line: any `Playback resources without subtitle tracks …` line, and the site URL you used (primevideo.com or amazon.xx).
 - Overlay: visible in fullscreen (yes/no), follows pause/seek (yes/no), Prime's subtitles hidden (yes/no), and a screenshot if something looks wrong.
@@ -48,3 +52,4 @@ Report back:
 ## Open work
 - Phase 1 go/no-go depends on the real Prime test above.
 - The test panel is temporary; it is replaced by the real UI in Phase 3.
+- Phase 4 on Firefox: `chrome.tabCapture` doesn't exist there. Prime doesn't need audio (it has its own tracks). For other sites, Firefox needs another audio source, e.g. `captureStream()` / Web Audio on the `<video>`, which only works on non-DRM video.
