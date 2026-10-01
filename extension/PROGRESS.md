@@ -2,6 +2,8 @@
 
 ## Status
 
+Version 0.1.1. `package.json` holds it (bump with `npm version patch` or `npm version minor --no-git-tag-version`); the build copies it into the manifest.
+
 | Phase | State |
 |---|---|
 | 1. Prime proof | Go: tracks read for 2 languages on 2 titles; overlay in time |

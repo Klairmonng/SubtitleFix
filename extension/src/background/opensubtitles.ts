@@ -2,9 +2,10 @@
 import { rankCandidates, type OsSubtitle, type Wanted } from '../core/rank.ts';
 import type { Candidate, DownloadResponse, LoginResponse, SearchResponse } from '../shared/bg-messages.ts';
 import type { Settings } from '../shared/settings.ts';
+import pkg from '../../package.json' with { type: 'json' };
 
 const API = 'https://api.opensubtitles.com/api/v1';
-const USER_AGENT = 'SubFix v0.1.0';
+const USER_AGENT = `SubFix v${pkg.version}`;
 /** Like the desktop app: at most 2 result pages, 20 s per request. */
 const MAX_PAGES = 2;
 const TIMEOUT_MS = 20_000;

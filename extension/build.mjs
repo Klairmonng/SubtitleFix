@@ -1,5 +1,5 @@
 import * as esbuild from 'esbuild';
-import { cpSync } from 'node:fs';
+import { cpSync, readFileSync, writeFileSync } from 'node:fs';
 
 const options = {
   entryPoints: {
@@ -16,6 +16,10 @@ const options = {
 };
 
 cpSync('static', 'dist', { recursive: true });
+// package.json holds the version (`npm version patch|minor`); the manifest gets it at build time.
+const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
+const manifest = JSON.parse(readFileSync('static/manifest.json', 'utf8'));
+writeFileSync('dist/manifest.json', JSON.stringify({ ...manifest, version }, null, 2));
 if (process.argv.includes('--watch')) {
   await (await esbuild.context(options)).watch();
 } else {
