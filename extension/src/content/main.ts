@@ -11,8 +11,8 @@ import type { TitleGuess } from '../sites/types.ts';
 import { Card, type View, titleText } from './card.ts';
 import { Overlay, mainVideo } from './overlay.ts';
 
-/** A track that hasn't arrived by then never will. */
-const FETCH_TIMEOUT_MS = 20_000;
+/** A track that hasn't arrived by then never will (HLS tracks of a long film join hundreds of segments). */
+const FETCH_TIMEOUT_MS = 60_000;
 
 const site = siteFor(location.hostname);
 /** The latest title the page-world sniffer read. */
