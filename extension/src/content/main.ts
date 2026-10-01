@@ -3,7 +3,9 @@ import { type Cue, formatTime } from '../core/cues.ts';
 import { type Piece, type Rating, syncToReference } from '../core/sync.ts';
 import type { ContentMessage, HookMessage, Track } from '../page/messages.ts';
 import type { BgRequest, DownloadResponse, SearchResponse } from '../shared/bg-messages.ts';
-import { type Settings, loadSettings } from '../shared/settings.ts';
+import { languageName } from '../shared/languages.ts';
+import { MAX_POSITION, hotkey } from '../shared/look.ts';
+import { type Settings, loadSettings, saveSettings } from '../shared/settings.ts';
 import { Card, type View, titleText } from './card.ts';
 import { Overlay, mainVideo } from './overlay.ts';
 import { type TitleGuess, guessTitle } from './prime.ts';
@@ -127,15 +129,6 @@ function display(cues: Cue[], name: string, rating: Rating | undefined, note?: s
 }
 
 // --- Finding subtitles on OpenSubtitles --------------------------------------------------
-
-const languageNames = new Intl.DisplayNames(['en'], { type: 'language' });
-const languageName = (code: string) => {
-  try {
-    return languageNames.of(code) ?? code;
-  } catch {
-    return code;
-  }
-};
 
 async function send<R>(req: BgRequest): Promise<R> {
   const res = (await chrome.runtime.sendMessage(req)) as R | undefined;
@@ -342,7 +335,36 @@ chrome.runtime.onMessage.addListener((msg) => {
   if (card.toggle() && !busy && !card.on) void start();
 });
 
-// The API key was just saved in the options page: move on to the title question.
+// Nudge and move our subtitles while they show (keys in look.ts); the player doesn't see these keys.
+window.addEventListener(
+  'keydown',
+  (e) => {
+    const key = overlay.active && hotkey(e);
+    const target = e.composedPath()[0];
+    if (!key || (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT|SUBFIX-UI)$/.test(target.tagName)))) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if ('nudge' in key) {
+      overlay.offset = Math.round((overlay.offset + key.nudge) * 10) / 10;
+      const s = overlay.offset;
+      overlay.toast(`Subtitles ${s > 0 ? '+' : ''}${s.toFixed(1)} s${s > 0 ? ' (later)' : s < 0 ? ' (earlier)' : ''}`);
+      log(`Nudged: ${s.toFixed(1)} s`);
+    } else {
+      void loadSettings().then((s) => {
+        const position = Math.min(MAX_POSITION, Math.max(0, s.position + key.move));
+        overlay.toast(`Position ${position}%`);
+        return saveSettings({ position });
+      });
+    }
+  },
+  true,
+);
+
+void loadSettings().then((s) => overlay.setLook(s));
+
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && changes.settings && card.isOpen && card.view === NO_KEY) void start();
+  if (area !== 'local' || !changes.settings) return;
+  void loadSettings().then((s) => overlay.setLook(s));
+  // The API key was just saved in the options page: move on to the title question.
+  if (card.isOpen && card.view === NO_KEY) void start();
 });

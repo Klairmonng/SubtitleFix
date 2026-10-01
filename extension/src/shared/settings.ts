@@ -1,5 +1,7 @@
+import { DEFAULT_LOOK, type Look } from './look.ts';
+
 /** User settings, kept in chrome.storage.local. */
-export interface Settings {
+export interface Settings extends Look {
   /** 1–2 OpenSubtitles language codes, most wanted first, e.g. ['en'] or ['en', 'nl']. */
   languages: string[];
   /** OpenSubtitles API consumer key (opensubtitles.com → API consumers). */
@@ -9,7 +11,7 @@ export interface Settings {
   token: string;
 }
 
-export const DEFAULT_SETTINGS: Settings = { languages: ['en'], apiKey: '', username: '', token: '' };
+export const DEFAULT_SETTINGS: Settings = { languages: ['en'], apiKey: '', username: '', token: '', ...DEFAULT_LOOK };
 
 export async function loadSettings(): Promise<Settings> {
   const stored = await chrome.storage.local.get('settings');

@@ -6,7 +6,8 @@
 |---|---|
 | 1. Prime proof | Go: tracks read for 2 languages on 2 titles; overlay in time |
 | 2. Sub-to-sub sync engine | Done: works on real Prime (Fall, 2022: excellent, one piece, in time) |
-| 3. Detection + search | Built, waiting for your test on real Prime + OpenSubtitles |
+| 3. Detection + search | Done: works on real Prime (title right on 2 films, subtitles in ~5 s) |
+| Settings: any language + subtitle look | Built, waiting for your test on real Prime |
 | 4. Audio path | Not started |
 | 5. More sites + polish | Not started |
 
@@ -62,27 +63,32 @@ Results:
 - `web-ext lint`: 0 errors.
 - Not run here: real OpenSubtitles (blocked in the build container), real Prime, Firefox.
 
+Real Prime (your test, 2026-10-01): title and year right on two films, subtitles in time within ~5 s. Feedback: Bulgarian wasn't offered (the list had 30 languages); the lines sat on Prime's control bar in fullscreen and couldn't be moved.
+
+## Settings: any language + subtitle look
+
+What it does:
+- `src/shared/languages.ts`: all 69 OpenSubtitles languages (Bulgarian included) for both choices, sorted by name. The card's "No … subtitles found" uses the same names.
+- `src/shared/look.ts` + `src/content/overlay.ts`: text size (50–200 %), position (0–60 % of the video height from its bottom), text colour, background opacity, all applied live from Settings. While Prime's controls may show (mouse moved in the last 3 s, or paused), lines move up to 18 % so they clear the control bar, also in fullscreen; this can be turned off.
+- Keys while our subtitles show: `[` / `]` 0.1 s earlier / later, with Shift 1 s; Alt+↑ / Alt+↓ move the lines up / down 1 % (saved). A short note over the video confirms each key. Prime doesn't see these keys. The nudge resets with the next file. The fit rating stays on the card (*In time · excellent*).
+
+Results:
+- `npm test`: 194 pass, 1 skipped (new `look.test.ts`: languages, layout, keys).
+- `npm run test:e2e`: 13/13 (new: look applied live, lift above controls while paused, Shift+] nudge, Alt+↑ saved, keys not passed to the page; options saves Bulgarian and the text size).
+- `web-ext lint`: 0 errors.
+
 ## Test on Prime
 
 Build: in `extension/`, `npm install`, `npm run build`, then reload SubFix (`chrome://extensions` → reload, or `about:debugging` → Reload).
 
-Setup:
-1. Click the SubFix icon → *Settings* at the bottom of the card. Pick English (and a second language if you like), paste your OpenSubtitles API key, Save. Optionally log in with your OpenSubtitles account. In Firefox, click *Grant access to OpenSubtitles* if it shows.
+1. Settings: pick Bulgarian as second choice, Save. Search a film: the card should look for "English or Bulgarian".
+2. With subtitles showing, change size, position, colour and background in Settings: the video should update right away.
+3. Fullscreen: move the mouse or pause. The lines should rise above Prime's control bar, and drop back ~3 s after the controls hide.
+4. Press `]` / `[` (and with Shift): the note shows the shift, and lines move later / earlier. Alt+↑ / ↓ moves them up / down.
 
-Test (done when: a film with only Dutch subtitles on Prime shows English subtitles in time within ~5 s of pressing the button):
-1. Open Fall (2022), turn on Prime's Dutch subtitles, start playing. Open the console (F12; Firefox Ctrl+Shift+K), filter on `SubFix`.
-2. Click the SubFix icon. Expect "Is this Fall (2022)?". Click *Yes*.
-3. Expect "In time · excellent" (or good) with a release name, and English lines in time, also in fullscreen.
-4. Click *Turn off subtitles* (Prime's Dutch come back), then *Yes* again: it should be instant and say it loaded the file from last time.
-5. Repeat on a second film.
-
-Report back:
-- Browser and version.
-- The `[SubFix]` console lines (they include the time from click to subtitles, each file tried and its rating, and the `Prime catalog:` line).
-- Whether the title/year guess was right, and how many seconds until subtitles showed.
-- Anything confusing on the card; a screenshot if something looks wrong.
+Report back: browser and version; whether 18 % clears the control bar in fullscreen (too high or too low?); whether any key clashes with Prime's own.
 
 ## Open work
 - Series episodes: detection stops them; search is movie-only.
-- Subtitle size, position and colours; ±0.1 s / ±1 s nudge hotkeys (planned after Phase 3).
+- Remember nudges per title (Phase 5).
 - Phase 4 on Firefox: `chrome.tabCapture` doesn't exist there. Prime doesn't need audio (it has its own tracks). For other sites, Firefox needs another audio source, e.g. `captureStream()` / Web Audio on the `<video>`, which only works on non-DRM video.

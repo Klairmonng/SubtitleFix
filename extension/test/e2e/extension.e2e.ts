@@ -419,6 +419,53 @@ test('page scripts cannot reach or press the card', async () => {
   assert.equal(await osCalls(), '');
 });
 
+/** The bottom edge of our lines, in px from the top of the page (the video is at the top). */
+async function lineBottom(page: Page): Promise<number> {
+  const node = (await dom(page)).find((n) => attr(n, 'class') === 'box');
+  const { model } = (await sessions.get(page)!.send('DOM.getBoxModel', { nodeId: node!.nodeId })) as { model: { content: number[] } };
+  return model.content[5];
+}
+
+async function toastText(page: Page): Promise<string> {
+  const node = (await dom(page)).find((n) => attr(n, 'class') === 'toast');
+  return node && attr(node, 'hidden') === undefined ? squash(textOf(node)) : '';
+}
+
+test('look and keys: settings restyle the lines live; ] nudges later; Alt+↑ moves up; lines sit above the controls while paused', async () => {
+  await resetStorage();
+  const page = await openPrime();
+  await page.evaluate(() => {
+    (window as any).keys = 0;
+    document.addEventListener('keydown', (e) => /^(Shift|Alt)$/.test(e.key) || (window as any).keys++, true);
+  });
+  await confirm(page);
+  await seek(page, REF[150] + 0.5);
+  await until(async () => (await overlayLine(page)) === 'Line 151', 'line 151 on the video');
+  // Paused: Prime shows its controls, so the lines sit above them (18% of 540 px from the bottom).
+  await until(async () => Math.abs((await lineBottom(page)) - 540 * 0.82) < 2, 'lines above the controls');
+
+  const sw = await background();
+  await sw.evaluate(async () => {
+    const { settings } = await chrome.storage.local.get('settings');
+    await chrome.storage.local.set({ settings: { ...(settings as object), liftAboveControls: false, textColor: '#ffff00' } });
+  });
+  await until(async () => Math.abs((await lineBottom(page)) - 540 * 0.92) < 2, 'lines back at 8%');
+  const line = (await dom(page)).find((n) => n.nodeName === 'SPAN' && attr(n, 'class') === 'line')!;
+  assert.match(attr(line, 'style') ?? '', /color: rgb\(255, 255, 0\)/);
+
+  // Shift+] = 1 s later: at 2 s into line 151 (which lasts 1.4 s), line 151 shows.
+  await page.keyboard.press('Shift+BracketRight');
+  assert.equal(await toastText(page), 'Subtitles +1.0 s (later)');
+  await seek(page, REF[150] + 2);
+  await until(async () => (await overlayLine(page)) === 'Line 151', 'line 151 a second later');
+
+  await page.keyboard.press('Alt+ArrowUp');
+  await until(async () => (await toastText(page)) === 'Position 9%', 'position toast');
+  await until(async () => Math.abs((await lineBottom(page)) - 540 * 0.91) < 2, 'lines moved up');
+  assert.equal((await sw.evaluate(async () => ((await chrome.storage.local.get('settings')).settings as { position: number }).position)), 9);
+  assert.equal(await page.evaluate(() => (window as any).keys), 0, 'our keys reach the player');
+});
+
 test('options: languages and key are saved; logging out forgets the token and the background login', async () => {
   await resetStorage({ languages: ['en'], apiKey: '', username: 'bob', token: 'tok' });
   const sw = await background();
@@ -427,13 +474,19 @@ test('options: languages and key are saved; logging out forgets the token and th
   await page.goto(`chrome-extension://${extensionId}/options.html`);
   await page.locator('#account').filter({ hasText: 'Logged in as bob.' }).waitFor();
   assert.equal(await page.locator('#access').isHidden(), true, 'host access is granted in Chromium');
-  await page.selectOption('#lang1', 'nl');
+  await page.selectOption('#lang1', 'bg');
   await page.selectOption('#lang2', 'en');
+  await page.locator('#textSize').fill('150');
   await page.fill('#apiKey', '  my-key ');
   await page.click('#settings button[type=submit]');
   await page.locator('#saved').filter({ hasText: 'Saved.' }).waitFor();
   await page.click('#logout');
   await page.locator('#account').filter({ hasText: 'Not logged in.' }).waitFor();
   const stored = await sw.evaluate(() => chrome.storage.local.get(['settings', 'os-login']));
-  assert.deepEqual(stored, { settings: { languages: ['nl', 'en'], apiKey: 'my-key', username: '', token: '' } });
+  assert.deepEqual(stored, {
+    settings: {
+      languages: ['bg', 'en'], apiKey: 'my-key', username: '', token: '',
+      textSize: 150, position: 8, textColor: '#ffffff', backgroundOpacity: 60, liftAboveControls: true,
+    },
+  });
 });

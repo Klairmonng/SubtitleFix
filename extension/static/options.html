@@ -29,6 +29,9 @@
     .account { margin-top: 16px; }
     .account .row + .row { margin-top: 8px; }
     a { color: var(--accent); }
+    input[type=range] { vertical-align: middle; padding: 0; }
+    input[type=color] { width: 48px; height: 30px; padding: 2px; vertical-align: middle; }
+    kbd { font: 12px ui-monospace, monospace; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
   </style>
 </head>
 <body>
@@ -54,6 +57,16 @@
     </section>
     <div class="row"><button type="submit">Save</button> <span id="saved" class="status" role="status"></span></div>
   </form>
+
+  <section id="look">
+    <h2>Subtitle look</h2>
+    <p class="hint">Changes show on the video right away. While subtitles show: <kbd>[</kbd> / <kbd>]</kbd> move them 0.1 s earlier / later (with Shift: 1 s), <kbd>Alt</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> move them up / down.</p>
+    <label><span>Text size</span> <input id="textSize" type="range" min="50" max="200" step="10"> <output for="textSize"></output></label>
+    <label><span>Position</span> <input id="position" type="range" min="0" max="60" step="1"> <output for="position"></output></label>
+    <label><span>Text colour</span> <input id="textColor" type="color"></label>
+    <label><span>Background</span> <input id="backgroundOpacity" type="range" min="0" max="100" step="10"> <output for="backgroundOpacity"></output></label>
+    <label><input id="liftAboveControls" type="checkbox"> Move up while the player's controls show</label>
+  </section>
 
   <section class="account">
     <h2>OpenSubtitles account (optional)</h2>
