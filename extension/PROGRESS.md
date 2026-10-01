@@ -88,13 +88,13 @@ What it does:
 - `src/sites/`: one adapter per site, each a page-world sniffer (`page.ts`: reads the player's responses for tracks and title, loads a track) and a content-world part (`content.ts`: hides the site's captions, guesses the title from the page). `hosts.ts` maps hosts to adapters; any other site gets the generic one.
 - Netflix: tracks from the playback manifest (`timedtexttracks`, read by wrapping `JSON.parse`, an idea from Subadub, MIT), the title from the metadata response or the player's title bar, the shown track from the player API. DFXP/IMSC tracks are read for timing.
 - Disney+: WebVTT subtitle renditions from the HLS master playlist (`src/core/hls.ts`: playlist, segments, X-TIMESTAMP-MAP), loaded as one track; the rendition whose playlist or segments the player fetches is the one shown. Title from the content API.
-- YouTube: tracks and title from the player response (also after in-app navigation), and the captions YouTube already fetched (json3) as the timing reference. YouTube's captions must be on for a sync.
+- YouTube: tracks and title from the player response (also after in-app navigation), and the captions YouTube already fetched (json3) as the timing reference. YouTube's captions must be on for a sync. Also in a YouTube embed on another site, once YouTube is allowed.
 - Any other site: the toolbar icon loads SubFix into the frame with the largest video, also a player frame from another origin (the first time, SubFix says so, and the next click asks the browser for that origin only). It reads the page's text tracks, subtitle files (.vtt, .srt, .ttml/.dfxp) and HLS subtitle renditions, also those loaded before the click.
 - The card names the site ("YouTube has no subtitle track here to sync to.") and says when a site track could not be read.
 
 Results:
-- `npm test`: 280 pass.
-- `npm run test:e2e` (mocked sites): 37/37: Prime 14, Netflix 5, Disney+ 4, YouTube 7, other sites 7 (a `<track>`, a cross-origin player frame, one load per page, no track, a file fetched after the click, HLS read before the click, the permission ask).
+- `npm test`: 282 pass.
+- `npm run test:e2e` (mocked sites): 38/38: Prime 14, Netflix 5, Disney+ 4, YouTube 7, other sites 8 (a `<track>`, a cross-origin player frame, one load per page, no track, a file fetched after the click, a track found while ours show, HLS read before the click, the permission ask).
 - `web-ext lint`: 0 errors.
 - Not run here: the real sites, Firefox. The adapters follow the sites' known shapes, checked against mocks only.
 
@@ -121,4 +121,5 @@ Report back, per site: browser and version, the card's text, and the `[SubFix]` 
 ## Open work
 - Series episodes: detection stops them; search is movie-only.
 - Remember nudges per title.
+- A player frame that needs allowing: the browser stops SubFix's background after about 30 s idle, so a click after that shows the notice once more before the browser asks.
 - Phase 4 on Firefox: `chrome.tabCapture` doesn't exist there. Prime doesn't need audio (it has its own tracks). For other sites, Firefox needs another audio source, e.g. `captureStream()` / Web Audio on the `<video>`, which only works on non-DRM video.

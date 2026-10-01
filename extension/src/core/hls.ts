@@ -41,8 +41,6 @@ export interface Rendition {
 export interface Segment {
   /** Absolute. */
   url: string;
-  /** From #EXTINF, in s. */
-  duration: number;
   /** How many #EXT-X-DISCONTINUITY tags come before it. */
   discontinuity: number;
 }
@@ -108,14 +106,15 @@ export function subtitleRenditions(master: string, url: string): Rendition[] {
 /** The segments of a media playlist, URIs resolved against the playlist's URL. */
 export function mediaSegments(playlist: string, url: string): Segment[] {
   const out: Segment[] = [];
-  let duration: number | undefined;
+  /** An #EXTINF came: the next URI is a segment. */
+  let segment = false;
   let discontinuity = 0;
   for (const line of lines(playlist)) {
-    if (line.startsWith('#EXTINF:')) duration = parseFloat(line.slice('#EXTINF:'.length));
+    if (line.startsWith('#EXTINF:')) segment = true;
     else if (line === '#EXT-X-DISCONTINUITY') discontinuity++;
-    else if (line && !line.startsWith('#') && duration !== undefined) {
-      out.push({ url: resolve(line, url), duration, discontinuity });
-      duration = undefined;
+    else if (line && !line.startsWith('#') && segment) {
+      out.push({ url: resolve(line, url), discontinuity });
+      segment = false;
     }
   }
   return out;
@@ -216,8 +215,6 @@ async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) 
 export interface LoadOptions {
   /** The media playlist's text, when already at hand: saves a request. */
   playlist?: string;
-  /** Segments fetched at once. */
-  concurrency?: number;
 }
 
 /** A WebVTT rendition as one WebVTT: its media playlist, then its segments (a few at a time), joined. */
@@ -231,7 +228,7 @@ export async function loadWebVtt(
   const segments = mediaSegments(playlist, url);
   // Byte ranges of one file list its URL many times: fetch it once.
   const urls = [...new Set(segments.map((s) => s.url))];
-  const texts = await mapLimit(urls, options.concurrency ?? CONCURRENCY, fetchText);
+  const texts = await mapLimit(urls, CONCURRENCY, fetchText);
   return { ...joinWebVtt(texts), segments: urls.length, discontinuities: segments.at(-1)?.discontinuity ?? 0 };
 }
 

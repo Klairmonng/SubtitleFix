@@ -290,7 +290,13 @@ export const sniffer: Sniffer = {
       const v = [...responses.map(videoOf), videos.get(id)].find((r) => r?.id === id);
       if (v) report(current(v));
     };
-    const initial = () => sync((window as { ytInitialPlayerResponse?: unknown }).ytInitialPlayerResponse);
+    const initial = () => {
+      sync(playerElementResponse(), (window as { ytInitialPlayerResponse?: unknown }).ytInitialPlayerResponse);
+      // Loaded after a click (an embed on another site): the captions the player fetched already are read again.
+      void (async () => {
+        for (const e of performance.getEntriesByType('resource')) if (TIMEDTEXT.test(e.name)) await fetch(e.name).catch(() => {});
+      })();
+    };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initial, { once: true });
     else initial();
     // The event's detail.response.playerResponse is an assumption; the stored /player response covers it.

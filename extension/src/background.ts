@@ -66,18 +66,23 @@ async function open(tab: chrome.tabs.Tab, tabId: number, asked?: Asked) {
     // Nothing reachable, e.g. a browser page: the declared scripts may still be there.
     if (!frames.length) return toggle(tabId, 0);
     const declared = frames.some((f) => f.frameId === 0 && hasAdapter(f.origin));
-    const target = chooseTarget(frames, !declared, onPage(refused, tabId, tab.url)?.origins);
+    let skip = onPage(refused, tabId, tab.url)?.origins ?? [];
+    let target = chooseTarget(frames, !declared, skip);
+    // Granted and still out of reach (e.g. the frame moved to another origin): asking again would change nothing.
+    while ('ask' in target && (await granted(target.ask))) target = chooseTarget(frames, !declared, (skip = [...skip, target.ask]));
     if ('ask' in target) {
       waiting.set(tabId, { url: tab.url, origin: target.ask });
       await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, func: showNotice, args: [siteName(target.ask)] }).catch(() => {});
       return;
     }
-    await Promise.all(frames.filter((f) => !f.loaded).map((f) => inject(tabId, f.frameId)));
+    if (!frames.find((f) => f.frameId === target.frameId)?.loaded) await inject(tabId, target.frameId);
     toggle(tabId, target.frameId);
   } finally {
     busy.delete(tabId);
   }
 }
+
+const granted = (origin: string) => chrome.permissions.contains({ origins: [originPattern(origin)] }).catch(() => false);
 
 /** What each frame of the tab that SubFix may access holds; [] when it may access none. */
 async function probe(tabId: number, tabTitle: string): Promise<Frame[]> {

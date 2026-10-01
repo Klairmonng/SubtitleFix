@@ -192,6 +192,13 @@ test('a player frame out of reach is asked for when it is larger than any video 
   assert.deepEqual(chooseTarget([top(0)], false), { frameId: 0 });
 });
 
+test('a player frame from the page’s own origin is asked for when only the top frame answered', () => {
+  const page = 'https://site.example';
+  const top = frame(0, page, 0, { players: [player(page)] });
+  assert.deepEqual(chooseTarget([top]), { ask: page });
+  assert.deepEqual(chooseTarget([top, frame(2, page, 500_000)]), { frameId: 2 });
+});
+
 test('small player frames (ads, thumbnails) are not asked for; the largest player frame is', () => {
   const page = 'https://site.example';
   const players = [player('https://ads.example', 300, 250), player('https://small.example', 400, 120), player('https://big.example', 640, 360)];

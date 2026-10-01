@@ -40,14 +40,15 @@ function largest<T>(items: T[], size: (t: T) => number): T | undefined {
 
 /**
  * The frame with the largest loaded video, else the largest video, else the top frame. A player frame SubFix
- * can't reach and that is larger than any video it can see is asked for instead, unless `ask` is off or the
- * user refused that origin.
+ * can't reach and that is larger than any video it can see is asked for instead, unless `ask` is off or its
+ * origin is in `skip` (refused, or granted and still out of reach).
  */
-export function chooseTarget(frames: Frame[], ask = true, refused: readonly string[] = []): Target {
-  const reachable = new Set(frames.map((f) => f.origin));
+export function chooseTarget(frames: Frame[], ask = true, skip: readonly string[] = []): Target {
+  // Player frames are child frames: one from the page's own origin may be out of reach too (Firefox's activeTab).
+  const reachable = new Set(frames.filter((f) => f.frameId !== 0).map((f) => f.origin));
   const shown = Math.max(0, ...frames.map((f) => f.anyVideo));
   const blocked = largest(
-    frames.flatMap((f) => f.players).filter((p) => !reachable.has(p.origin) && !refused.includes(p.origin)),
+    frames.flatMap((f) => f.players).filter((p) => !reachable.has(p.origin) && !skip.includes(p.origin)),
     (p) => (p.width >= MIN_PLAYER.width && p.height >= MIN_PLAYER.height ? p.width * p.height : 0),
   );
   if (ask && blocked && blocked.width * blocked.height > shown) return { ask: blocked.origin };

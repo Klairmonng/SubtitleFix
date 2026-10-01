@@ -74,6 +74,7 @@ const PAGES: Record<string, string> = {
   '/watch/fall': trackPage(true),
   '/watch/notrack': trackPage(false),
   '/watch/later': trackPage(false, LATER),
+  '/watch/more': trackPage(true, LATER),
   '/watch/hls': trackPage(false, HLS_PLAYER),
   '/embed/fall': framePage(PLAYER),
   '/blocked/fall': framePage(EMBED),
@@ -264,6 +265,18 @@ test('a subtitle file the page fetches after the click is the track files sync t
   await click(page, 'Yes');
   assert.match(await cardShows(page, /In time|Shown/), /In time · excellent/);
   assert.ok(logs.some((l) => l.includes('is showing fall.nl.srt; files sync to it.')), logs.join('\n'));
+});
+
+test('a track found while ours show is the same film: our lines stay, no new search', async () => {
+  await resetStorage();
+  const { page, frame } = await open('/watch/more');
+  assert.match(await confirm(page), /In time · excellent/);
+  await page.evaluate(() => (window as any).loadSubtitles());
+  await until(() => logs.some((l) => l.includes('Found 2 subtitle tracks')), 'the second track');
+  await seek(frame, REF[150] + 0.5);
+  await until(async () => (await overlayLine(page)) === 'Line 151', 'line 151 on the video');
+  assert.match(await card(page), /In time · excellent/);
+  assert.equal(await osCalls(), 'search, download 1, download 4');
 });
 
 test('an HLS player that read its subtitles before the click: its playlists are read again, files sync to its rendition', async () => {

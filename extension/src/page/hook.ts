@@ -4,7 +4,7 @@
 // and loads a track on request with the page's own fetch (same CORS as the player).
 import { snifferFor } from '../sites/sniffers.ts';
 import type { Sniffed } from '../sites/types.ts';
-import type { ContentMessage, HookMessage, Track } from './messages.ts';
+import { type ContentMessage, type HookMessage, type Track, selfOrigin } from './messages.ts';
 
 const sniffer = snifferFor(location.hostname);
 const origFetch = window.fetch.bind(window);
@@ -13,7 +13,7 @@ const trackPaths = new Set<string>();
 const path = (url: string) => url.split('?')[0];
 
 function post(msg: HookMessage) {
-  window.postMessage(msg, location.origin);
+  window.postMessage(msg, selfOrigin());
 }
 
 function report(found: Sniffed, endpoint: string) {

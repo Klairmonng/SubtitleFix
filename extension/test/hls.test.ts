@@ -50,7 +50,7 @@ test('master playlist: subtitle renditions only, URIs resolved against the playl
   ]);
 });
 
-test('media playlist: segments with durations and discontinuity counts; tags and comments skipped', () => {
+test('media playlist: segments and discontinuity counts; tags and comments skipped', () => {
   const playlist = [
     '#EXTM3U',
     '#EXT-X-TARGETDURATION:6',
@@ -68,9 +68,9 @@ test('media playlist: segments with durations and discontinuity counts; tags and
   ].join('\n');
   assert.equal(isMasterPlaylist(playlist), false);
   assert.deepEqual(mediaSegments(playlist, 'https://cdn.example.com/a/r/en.m3u8?token=x'), [
-    { url: 'https://cdn.example.com/a/r/seg_00000.vtt', duration: 6.006, discontinuity: 0 },
-    { url: 'https://cdn.example.com/a/other/seg_00001.vtt?t=1', duration: 6.006, discontinuity: 0 },
-    { url: 'https://cdn2.example.com/seg_00002.vtt', duration: 2.5, discontinuity: 1 },
+    { url: 'https://cdn.example.com/a/r/seg_00000.vtt', discontinuity: 0 },
+    { url: 'https://cdn.example.com/a/other/seg_00001.vtt?t=1', discontinuity: 0 },
+    { url: 'https://cdn2.example.com/seg_00002.vtt', discontinuity: 1 },
   ]);
 });
 
@@ -206,12 +206,12 @@ function server(count: number, delay = 5) {
   return { fetchText, stats, playlist };
 }
 
-test('loading a rendition: the playlist, then every segment a few at a time, joined in playlist order', async () => {
+test('loading a rendition: the playlist, then every segment six at a time, joined in playlist order', async () => {
   const { fetchText, stats } = server(9);
-  const joined = await loadWebVtt(PLAYLIST_URL, fetchText, { concurrency: 3 });
+  const joined = await loadWebVtt(PLAYLIST_URL, fetchText);
   assert.equal(stats.calls[0], 'en.m3u8');
   assert.equal(stats.calls.length, 10);
-  assert.equal(stats.maxInFlight, 3);
+  assert.equal(stats.maxInFlight, 6);
   assert.equal(joined.segments, 9);
   assert.equal(joined.discontinuities, 0);
   assert.deepEqual(parseSrt(joined.text).map((c) => c.text), Array.from({ length: 9 }, (_, i) => `Line ${i}`));
@@ -228,8 +228,8 @@ test('loading with the playlist at hand fetches only the segments, each URL once
 test('a failed segment fails the load and stops fetching the rest', async () => {
   const { fetchText, stats } = server(20);
   const playlist = '#EXTM3U\n#EXTINF:6,\nseg_0.vtt\n#EXTINF:6,\nmissing.vtt\n' + Array.from({ length: 20 }, (_, i) => `#EXTINF:6,\nseg_${i + 1}.vtt`).join('\n');
-  await assert.rejects(loadWebVtt(PLAYLIST_URL, fetchText, { playlist, concurrency: 2 }), /HTTP 404/);
-  assert.ok(stats.calls.length < 6, stats.calls.join(', '));
+  await assert.rejects(loadWebVtt(PLAYLIST_URL, fetchText, { playlist }), /HTTP 404/);
+  assert.ok(stats.calls.length < 10, stats.calls.join(', '));
 });
 
 test('subtitles in MP4 segments are refused before any segment is fetched', async () => {

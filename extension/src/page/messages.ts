@@ -20,3 +20,7 @@ export type HookMessage =
   | { source: 'subfix-hook'; type: 'loaded'; id: number; text?: string; error?: string };
 
 export type ContentMessage = { source: 'subfix-content'; type: 'load'; id: number; track: Track };
+
+/** postMessage's target origin for messages to this window: its origin, or any when that is opaque ("null", a
+ * sandboxed frame), which postMessage refuses. The message reaches this window alone either way. */
+export const selfOrigin = () => (location.origin === 'null' ? '*' : location.origin);

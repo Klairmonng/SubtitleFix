@@ -1,7 +1,7 @@
 import { type Memory, type Outcome, type Step, chooseFile, good, lengthMismatch, parseSubtitles } from '../core/choose.ts';
 import { type Cue, formatTime } from '../core/cues.ts';
 import { type Piece, type Rating, syncToReference } from '../core/sync.ts';
-import type { ContentMessage, HookMessage, Track } from '../page/messages.ts';
+import { type ContentMessage, type HookMessage, type Track, selfOrigin } from '../page/messages.ts';
 import type { BgRequest, DownloadResponse, SearchResponse } from '../shared/bg-messages.ts';
 import { languageName } from '../shared/languages.ts';
 import { MAX_POSITION, hotkey } from '../shared/look.ts';
@@ -51,7 +51,7 @@ const seconds = (since: number) => `${((performance.now() - since) / 1000).toFix
 /** The track's subtitle text, loaded in the page (the site's sniffer may assemble it, e.g. from HLS segments). */
 function loadViaPage(track: Track): Promise<string> {
   const id = nextId++;
-  window.postMessage({ source: 'subfix-content', type: 'load', id, track } satisfies ContentMessage, location.origin);
+  window.postMessage({ source: 'subfix-content', type: 'load', id, track } satisfies ContentMessage, selfOrigin());
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(id);
@@ -340,10 +340,11 @@ window.addEventListener('message', (e: MessageEvent<HookMessage>) => {
     // Players fetch their track list several times per film: only a different list is a new title.
     const paths = (list: Track[]) => list.map((t) => path(t.url)).sort().join('\n');
     if (paths(m.tracks) === paths(tracks)) return;
-    const first = !tracks.length;
+    // A list that keeps every track of the last one is the same film with more tracks found (any other site).
+    const grown = tracks.every((t) => m.tracks.some((x) => path(x.url) === path(t.url)));
     tracks = m.tracks;
     log(`Found ${tracks.length} subtitle tracks in ${path(m.endpoint)}: ${tracks.map((t) => t.language).join(', ')}`);
-    if (!first) newTitle();
+    if (!grown) newTitle();
   } else if (m.type === 'track-used') {
     const t = tracks.find((x) => x.url === m.url) ?? tracks.find((x) => path(x.url) === path(m.url));
     if (t && !isForced(t) && t !== shownTrack) {

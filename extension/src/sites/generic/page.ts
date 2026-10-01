@@ -22,6 +22,8 @@ const MAX_EARLIER_PLAYLISTS = 10;
 const MAX_EARLIER_FILES = 5;
 
 const pathOf = (url: string) => url.split(/[?#]/)[0];
+/** The page's own fetch: this module runs before the hook wraps it. */
+const pageFetch = globalThis.fetch.bind(globalThis);
 
 /** Whether a response URL looks like a subtitle file. */
 export function isSubtitleUrl(url: string): boolean {
@@ -164,12 +166,21 @@ export function genericSniffer(): Sniffer {
     }
   }
 
+  /** Set while reading what the page loaded before SubFix: the last file or rendition read is the one shown. */
+  let earlierUsed: { url?: string } | undefined;
+  /** The player fetched `url`, so it is the one it shows; of the earlier ones, only the last says so. */
+  function shows(url: string): Sniffed {
+    if (!earlierUsed) return { used: url };
+    earlierUsed.url = url;
+    return {};
+  }
+
   /** A master playlist lists the renditions; a rendition's media playlist being fetched means it is the one shown. */
   function readPlaylist(url: string, body: string): Sniffed | undefined {
     const path = pathOf(url);
     if (!isMasterPlaylist(body)) {
       const shown = renditions.get(path);
-      return shown && { used: shown.url };
+      return shown && shows(shown.url);
     }
     const fresh = subtitleRenditions(body, url).map(renditionTrack).filter((t) => !renditions.has(pathOf(t.url)));
     if (!fresh.length) return undefined;
@@ -177,22 +188,23 @@ export function genericSniffer(): Sniffer {
     return { tracks: all(), note: `HLS subtitles in ${path}: ${fresh.map((t) => describe(t)).join('; ')}` };
   }
 
+  function read(url: string, body: string): Sniffed | undefined {
+    if (PLAYLIST.test(pathOf(url))) return readPlaylist(url, body);
+    const format = subtitleFormat(body);
+    if (!format) return undefined;
+    const path = pathOf(url);
+    const known = files.has(path);
+    const track = fileTrack(url, format);
+    files.set(path, track);
+    const found: Sniffed = { tracks: all(), ...shows(url) };
+    if (!known) found.note = `Subtitle file ${path} (${format}, ${track.language})`;
+    return found;
+  }
+
   return {
     wants: (url) => isSubtitleUrl(url) || PLAYLIST.test(pathOf(url)),
 
-    read(url, body) {
-      if (PLAYLIST.test(pathOf(url))) return readPlaylist(url, body);
-      const format = subtitleFormat(body);
-      if (!format) return undefined;
-      const path = pathOf(url);
-      const known = files.has(path);
-      const track = fileTrack(url, format);
-      files.set(path, track);
-      // The player fetched it, so it is the one it shows.
-      const found: Sniffed = { tracks: all(), used: url };
-      if (!known) found.note = `Subtitle file ${path} (${format}, ${track.language})`;
-      return found;
-    },
+    read,
 
     async load(track, fetchText) {
       if (track.url.startsWith(TEXT_TRACK)) return cuesOf(track.url);
@@ -251,10 +263,23 @@ export function genericSniffer(): Sniffer {
       }
       for (const video of document.querySelectorAll('video')) watch(video);
       look();
-      // Through the hook's fetch, which reads them as if the player had just fetched them; one at a time, so a
-      // master playlist is read before its renditions' playlists.
+      // What the page loaded before SubFix came, one at a time: a master playlist before its renditions' playlists.
+      // The last file or rendition is the one shown, unless the browser shows a text track.
       void (async () => {
-        for (const url of earlier()) await fetch(url).then((r) => r.text(), () => {});
+        const last: { url?: string } = {};
+        for (const url of earlier()) {
+          const body = await pageFetch(url).then((r) => (r.ok ? r.text() : ''), () => '');
+          earlierUsed = last;
+          try {
+            const found = body ? read(url, body) : undefined;
+            if (found) report(found);
+          } catch {
+            // Not a playlist or file after all.
+          } finally {
+            earlierUsed = undefined;
+          }
+        }
+        if (last.url && !used) report({ used: last.url });
       })();
     },
   };
