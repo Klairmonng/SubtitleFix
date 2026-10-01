@@ -2,10 +2,11 @@ import { type Cue, cueAt } from '../core/cues.ts';
 import { createHost, keepMounted } from './mount.ts';
 
 // Prime's own caption layer.
-const HIDE_NATIVE = '.atvwebplayersdk-captions-overlay { display: none !important; }';
+export const NATIVE_CAPTIONS = '.atvwebplayersdk-captions-overlay';
+const HIDE_NATIVE = `${NATIVE_CAPTIONS} { display: none !important; }`;
 
 /** The biggest video on the page that has media loaded. */
-function mainVideo(): HTMLVideoElement | undefined {
+export function mainVideo(): HTMLVideoElement | undefined {
   let best: HTMLVideoElement | undefined;
   let bestArea = 0;
   for (const v of document.querySelectorAll('video')) {
@@ -38,6 +39,7 @@ export class Overlay {
       .line { display: inline; white-space: pre-line; color: #fff; background: rgba(0,0,0,.6);
               font-family: Arial, sans-serif; line-height: 1.35; padding: .05em .3em;
               box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+      .line[hidden] { display: none; }
     </style><div class="box"><span class="line" hidden></span></div>`;
     this.box = root.querySelector('.line')!;
     this.hideStyle.textContent = HIDE_NATIVE;

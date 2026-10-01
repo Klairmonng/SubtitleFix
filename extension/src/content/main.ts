@@ -4,10 +4,12 @@ import { parseTtml } from '../core/ttml.ts';
 import type { ContentMessage, HookMessage, Track } from '../page/messages.ts';
 import { Overlay } from './overlay.ts';
 import { Panel } from './panel.ts';
+import { startTimingCheck } from './timingcheck.ts';
 
 const overlay = new Overlay();
 let panel: Panel | undefined;
 let tracks: Track[] = [];
+const readCues: Cue[] = [];
 let autoRead = true;
 const pending = new Map<number, (m: Extract<HookMessage, { type: 'fetched' }>) => void>();
 let nextId = 1;
@@ -37,6 +39,7 @@ function fetchViaPage(url: string): Promise<string> {
 async function readTrack(t: Track) {
   try {
     const cues = parse(await fetchViaPage(t.url));
+    readCues.push(...cues);
     log(`Track ${t.name} (${t.language}, ${t.kind}, ${t.format}): ${summary(cues)}`);
   } catch (e) {
     log(`Track ${t.name} (${t.language}): failed: ${e}`);
@@ -71,6 +74,8 @@ window.addEventListener('message', (e: MessageEvent<HookMessage>) => {
     log(`Playback resources without subtitle tracks (${m.endpoint.split('?')[0]}); top-level keys: ${m.keys.join(', ')}`);
   }
 });
+
+startTimingCheck(() => readCues, log);
 
 chrome.runtime.onMessage.addListener((msg) => {
   if (msg !== 'toggle-panel' || window !== window.top) return;
