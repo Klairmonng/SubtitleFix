@@ -2,16 +2,16 @@
 
 ## Status
 
-Version 0.2.0. `package.json` holds it (bump with `npm version patch` or `npm version minor --no-git-tag-version`); the build copies it into the manifest.
+Version 0.2.1. `package.json` holds it (bump with `npm version patch` or `npm version minor --no-git-tag-version`); the build copies it into the manifest.
 
 | Phase | State |
 |---|---|
 | 1. Prime proof | Go: tracks read for 2 languages on 2 titles; overlay in time |
 | 2. Sub-to-sub sync engine | Done: works on real Prime (Fall, 2022: excellent, one piece, in time) |
 | 3. Detection + search | Done: works on real Prime (title right on 2 films, subtitles in ~5 s) |
-| Settings: any language + subtitle look | Built, waiting for your test on real Prime |
-| 4. Audio path | Not started |
-| 5. More sites + polish | Not started |
+| Settings: any language + subtitle look | Done: merged as 0.2.0 |
+| 4. Audio path | Paused: more sites first |
+| 5. More sites | Netflix, Disney+, YouTube and any other video built (0.2.1), waiting for your test |
 
 ## Phase 1: Prime proof
 
@@ -82,6 +82,22 @@ Results:
 - Real Prime (your test, 2026-10-01, 0.1.1): positioning above the controls works. No way to switch to the second language, and the language dropdown needed a scroll; both fixed in 0.1.2.
 - Real Prime (0.1.2): no language button on the card (cause not confirmed: languages only saved with the Save button, now saved as you pick; the card now always shows the language row). The lift followed pause/play, not the bar; 0.1.3 finds the bar itself.
 
+## Phase 5: more sites
+
+What it does:
+- `src/sites/`: one adapter per site, each a page-world sniffer (`page.ts`: reads the player's responses for tracks and title, loads a track) and a content-world part (`content.ts`: hides the site's captions, guesses the title from the page). `hosts.ts` maps hosts to adapters; any other site gets the generic one.
+- Netflix: tracks from the playback manifest (`timedtexttracks`, read by wrapping `JSON.parse`, an idea from Subadub, MIT), the title from the metadata response or the player's title bar, the shown track from the player API. DFXP/IMSC tracks are read for timing.
+- Disney+: WebVTT subtitle renditions from the HLS master playlist (`src/core/hls.ts`: playlist, segments, X-TIMESTAMP-MAP), loaded as one track; the rendition whose playlist or segments the player fetches is the one shown. Title from the content API.
+- YouTube: tracks and title from the player response (also after in-app navigation), and the captions YouTube already fetched (json3) as the timing reference. YouTube's captions must be on for a sync.
+- Any other site: the toolbar icon loads SubFix into the frame with the largest video, also a player frame from another origin (the first time, SubFix says so, and the next click asks the browser for that origin only). It reads the page's text tracks, subtitle files (.vtt, .srt, .ttml/.dfxp) and HLS subtitle renditions, also those loaded before the click.
+- The card names the site ("YouTube has no subtitle track here to sync to.") and says when a site track could not be read.
+
+Results:
+- `npm test`: 280 pass.
+- `npm run test:e2e` (mocked sites): 37/37: Prime 14, Netflix 5, Disney+ 4, YouTube 7, other sites 7 (a `<track>`, a cross-origin player frame, one load per page, no track, a file fetched after the click, HLS read before the click, the permission ask).
+- `web-ext lint`: 0 errors.
+- Not run here: the real sites, Firefox. The adapters follow the sites' known shapes, checked against mocks only.
+
 ## Test on Prime
 
 Build: in `extension/`, `npm install`, `npm run build`, then reload SubFix (`chrome://extensions` → reload, or `about:debugging` → Reload).
@@ -93,7 +109,16 @@ Build: in `extension/`, `npm install`, `npm run build`, then reload SubFix (`chr
 
 Report back: browser and version; the `[SubFix] Player controls found:` console line; whether the lines follow the bar; whether any key clashes with Prime's own.
 
+## Test on other sites
+
+Build and reload as above. On Netflix, Disney+ and YouTube the card opens from the toolbar icon as on Prime; anywhere else, click the icon on the page with the video.
+
+1. Play a film (on YouTube, a video with captions, and turn YouTube's captions on). Open the card, confirm the title: lines in time, the site's own captions hidden.
+2. Any other site: same, after a click on the icon. If the video plays from another site's player, click again and allow it.
+
+Report back, per site: browser and version, the card's text, and the `[SubFix]` console lines (Netflix: `Netflix metadata …`; Disney+: `Disney+ … subtitle renditions …` and the segment line with the first cue's time; YouTube: the track list line; other sites: `Page text tracks …`, `Subtitle file …` or `HLS subtitles in …`).
+
 ## Open work
 - Series episodes: detection stops them; search is movie-only.
-- Remember nudges per title (Phase 5).
+- Remember nudges per title.
 - Phase 4 on Firefox: `chrome.tabCapture` doesn't exist there. Prime doesn't need audio (it has its own tracks). For other sites, Firefox needs another audio source, e.g. `captureStream()` / Web Audio on the `<video>`, which only works on non-DRM video.
