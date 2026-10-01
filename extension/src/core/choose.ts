@@ -210,6 +210,7 @@ export async function chooseFile(wanted: Wanted, io: Io): Promise<Outcome> {
     return await run();
   } finally {
     const shownId = best?.file.fileId;
-    await io.save({ pick: best?.file ?? kept, misfits: [...misfits, ...passed.filter((f) => f.fileId !== shownId)] });
+    // A pick in another language stays until a file in this one is shown (switching language and back is free).
+    await io.save({ pick: best?.file ?? (usable ? kept : memory.pick), misfits: [...misfits, ...passed.filter((f) => f.fileId !== shownId)] });
   }
 }

@@ -194,6 +194,14 @@ test('without a Prime track the first usable file is shown unsynced', async () =
   assert.equal(r.outcome.kind === 'shown' && r.outcome.rating, undefined);
 });
 
+test('switching to a language with nothing that fits keeps the pick of the other language', async () => {
+  const pick = { fileId: 7, language: 'en', release: 'x' };
+  const none = await run({ candidates: [], files: {}, languages: ['bg'], memory: { pick, misfits: [] } });
+  assert.deepEqual(none.memory.pick, pick);
+  const shown = await run({ candidates: [{ ...cand(1), language: 'bg' }], files: { 1: 'good' }, languages: ['bg'], memory: { pick, misfits: [] } });
+  assert.equal(shown.memory.pick?.fileId, 1);
+});
+
 test('search failure and no results', async () => {
   assert.deepEqual((await run({ files: {}, search: 'error' })).outcome, { kind: 'search-failed', error: 'offline' });
   assert.deepEqual((await run({ candidates: [], files: {} })).outcome, { kind: 'no-results' });

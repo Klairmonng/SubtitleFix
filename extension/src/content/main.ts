@@ -116,7 +116,7 @@ function sync(ref: Reference, cues: Cue[]): { cues: Cue[]; rating: Rating } {
 }
 
 /** Put cues on the video and say how well they fit. `rating` undefined: not synced (no Prime track). */
-function display(cues: Cue[], name: string, rating: Rating | undefined, note?: string) {
+function display(cues: Cue[], name: string, rating: Rating | undefined, note?: string, switchTo?: Extract<View, { kind: 'status' }>['switchTo']) {
   overlay.setCues(cues);
   card.on = true;
   const text =
@@ -125,7 +125,7 @@ function display(cues: Cue[], name: string, rating: Rating | undefined, note?: s
     : rating === 'uncertain' ? 'Shown · timing uncertain'
     : 'Shown as is · does not match Prime’s timing';
   const why = rating === undefined ? 'Prime has no subtitle track here to sync to.' : '';
-  card.show({ kind: 'status', tone: good(rating) ? 'ok' : 'warn', text, detail: [name, why, note].filter(Boolean).join('\n') });
+  card.show({ kind: 'status', tone: good(rating) ? 'ok' : 'warn', text, detail: [name, why, note].filter(Boolean).join('\n'), switchTo });
 }
 
 // --- Finding subtitles on OpenSubtitles --------------------------------------------------
@@ -139,8 +139,8 @@ async function send<R>(req: BgRequest): Promise<R> {
 const failed = (e: unknown) => ({ ok: false as const, error: String(e) });
 const memoryKey = (g: TitleGuess) => `title:${g.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')}|${g.year ?? ''}`;
 
-/** Search, try files and show the first that fits (see chooseFile), reporting progress on the card. */
-async function findSubtitles(guess: TitleGuess) {
+/** Search, try files and show the first that fits (see chooseFile), reporting progress on the card. `only`: this language instead of the user's. */
+async function findSubtitles(guess: TitleGuess, only?: string) {
   const t0 = performance.now();
   const id = ++runId;
   const stale = () => id !== runId;
@@ -153,14 +153,15 @@ async function findSubtitles(guess: TitleGuess) {
     if (playing?.episode) return card.show(episodeView(playing));
     const label = titleText(guess);
     const key = memoryKey(guess);
+    const languages = only ? [only] : settings.languages;
     const duration = mainVideo()?.duration ?? NaN;
     const ref = await reference(duration);
     if (stale()) return;
-    log(`${label}: searching ${settings.languages.join('/')}${ref ? `, syncing to ${ref.track.name}` : ', no Prime track to sync to'}`);
+    log(`${label}: searching ${languages.join('/')}${ref ? `, syncing to ${ref.track.name}` : ', no Prime track to sync to'}`);
     const outcome = await chooseFile(
-      { year: guess.year, languages: settings.languages, duration },
+      { year: guess.year, languages, duration },
       {
-        search: () => send<SearchResponse>({ type: 'search', title: guess.title, year: guess.year, languages: settings.languages }).catch(failed),
+        search: () => send<SearchResponse>({ type: 'search', title: guess.title, year: guess.year, languages }).catch(failed),
         download: (fileId) => send<DownloadResponse>({ type: 'download', fileId }).catch(failed),
         sync: ref && ((cues) => sync(ref, cues)),
         load: async () => ((await chrome.storage.local.get(key))[key] as Memory | undefined) ?? { misfits: [] },
@@ -171,7 +172,7 @@ async function findSubtitles(guess: TitleGuess) {
       },
     );
     if (stale()) return;
-    report(outcome, guess, settings, t0);
+    report(outcome, guess, settings, languages, t0);
   } finally {
     if (!stale()) busy = false;
   }
@@ -183,13 +184,14 @@ function stepView(s: Step, label: string): View {
   return { kind: 'status', tone: 'busy', text: `Trying ${s.n} of ${s.total}…`, detail: s.file.release };
 }
 
-function report(o: Outcome, guess: TitleGuess, settings: Settings, t0: number) {
+function report(o: Outcome, guess: TitleGuess, settings: Settings, languages: string[], t0: number) {
   const label = titleText(guess);
   const retry = { kind: 'status', retry: guess } as const;
   switch (o.kind) {
     case 'shown': {
       const left = o.remaining !== undefined && o.remaining <= 2 ? `${o.remaining} downloads left today` : '';
-      display(o.cues, o.file.release, o.rating, left);
+      const others = settings.languages.filter((l) => l.toLowerCase() !== o.file.language.toLowerCase());
+      display(o.cues, o.file.release, o.rating, left, { guess, languages: others });
       log(`Showing ${o.file.release} (${o.file.language}) ${seconds(t0)} after the click: ${o.rating ?? 'not synced'}; ${o.downloads} new download(s).`);
       return;
     }
@@ -199,8 +201,8 @@ function report(o: Outcome, guess: TitleGuess, settings: Settings, t0: number) {
       log(`${label}: search failed: ${o.error}`);
       return card.show({ ...retry, tone: 'error', text: 'Search failed', detail: o.error, settings: true });
     case 'no-results': {
-      const languages = settings.languages.map(languageName).join(' or ');
-      return card.show({ ...retry, tone: 'warn', text: `No ${languages} subtitles found for ${label}.` });
+      const names = languages.map(languageName).join(' or ');
+      return card.show({ ...retry, tone: 'warn', text: `No ${names} subtitles found for ${label}.` });
     }
     case 'quota':
       log(`${label}: download limit reached.`);

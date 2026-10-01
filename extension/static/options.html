@@ -29,6 +29,9 @@
     .account { margin-top: 16px; }
     .account .row + .row { margin-top: 8px; }
     a { color: var(--accent); }
+    .langs { display: flex; gap: 16px; flex-wrap: wrap; }
+    .langs label { flex: 1 1 200px; }
+    .langs select { display: block; width: 100%; margin-top: 4px; }
     input[type=range] { vertical-align: middle; padding: 0; }
     input[type=color] { width: 48px; height: 30px; padding: 2px; vertical-align: middle; }
     kbd { font: 12px ui-monospace, monospace; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
@@ -46,9 +49,11 @@
   <form id="settings">
     <section>
       <h2>Subtitle language</h2>
-      <p class="hint">Most wanted first.</p>
-      <label><span>First choice</span> <select id="lang1"></select></label>
-      <label><span>Second choice</span> <select id="lang2"><option value="">None</option></select></label>
+      <p class="hint">Most wanted first. With subtitles showing, the card offers to switch to the other one.</p>
+      <div class="langs">
+        <label><span>First choice</span> <select id="lang1" size="8"></select></label>
+        <label><span>Second choice</span> <select id="lang2" size="8"><option value="">None</option></select></label>
+      </div>
     </section>
     <section>
       <h2>OpenSubtitles API key</h2>

@@ -53,6 +53,10 @@ async function show() {
   const s = await loadSettings();
   lang1.value = s.languages[0] ?? 'en';
   lang2.value = s.languages[1] ?? '';
+  for (const list of [lang1, lang2]) {
+    const chosen = list.selectedOptions[0];
+    if (chosen) list.scrollTop += chosen.getBoundingClientRect().top - list.getBoundingClientRect().top - list.clientHeight / 2;
+  }
   showLook(s);
   apiKey.value = s.apiKey;
   account.textContent = s.token ? `Logged in${s.username ? ` as ${s.username}` : ''}.` : 'Not logged in.';

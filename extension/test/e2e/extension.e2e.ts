@@ -110,9 +110,11 @@ async function background(): Promise<Worker> {
         if (url.includes('/subtitles?')) {
           g.os.calls.push('search');
           await new Promise((r) => setTimeout(r, g.os.searchDelay));
+          const asked = new URL(url).searchParams.get('languages')!.split(',');
+          const language = asked.includes('en') ? 'en' : asked[0];
           const data = results.map((r) => ({
             attributes: {
-              language: 'en', release: r.release, download_count: r.downloads,
+              language, release: r.release, download_count: r.downloads,
               feature_details: { title: 'Fall', year: 2022 }, files: [{ file_id: r.id }],
             },
           }));
@@ -303,6 +305,16 @@ test('confirm: wrong files skipped, the right one synced excellent and shown in 
   await until(async () => (await overlayLine(page)) === 'Line 201', 'line 201 in fullscreen');
 });
 
+test('second language: the card offers it; switching searches only it and offers the first back', async () => {
+  await resetStorage({ languages: ['en', 'bg'], apiKey: 'test-key', username: '', token: '' });
+  const page = await openPrime();
+  assert.match(await confirm(page), /In time · excellent .* Show in Bulgarian/);
+  await click(page, 'Show in Bulgarian');
+  assert.match(await cardShows(page, 'Show in English'), /In time · excellent/);
+  assert.ok(logs.some((l) => l.includes('searching bg,')), logs.join('\n'));
+  assert.ok(logs.some((l) => /Showing .* \(bg\)/.test(l)), logs.join('\n'));
+});
+
 test('turn off: lines gone, Prime captions back, the question again; the stored pick is reused without a new download', async () => {
   await resetStorage();
   const page = await openPrime();
@@ -474,6 +486,14 @@ test('options: languages and key are saved; logging out forgets the token and th
   await page.goto(`chrome-extension://${extensionId}/options.html`);
   await page.locator('#account').filter({ hasText: 'Logged in as bob.' }).waitFor();
   assert.equal(await page.locator('#access').isHidden(), true, 'host access is granted in Chromium');
+  // Lists, not dropdowns; the saved choice is scrolled into view.
+  await page.locator('#lang1 option[value=en]').waitFor();
+  assert.equal(await page.evaluate(() => (document.getElementById('lang1') as HTMLSelectElement).size), 8);
+  assert.ok(await page.evaluate(() => {
+    const list = document.getElementById('lang1')!.getBoundingClientRect();
+    const en = document.querySelector('#lang1 option[value=en]')!.getBoundingClientRect();
+    return en.top >= list.top && en.bottom <= list.bottom;
+  }), 'English visible in the first list');
   await page.selectOption('#lang1', 'bg');
   await page.selectOption('#lang2', 'en');
   await page.locator('#textSize').fill('150');
