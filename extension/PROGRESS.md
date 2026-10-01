@@ -2,11 +2,14 @@
 
 ## Status
 
+Version 0.1.3. `package.json` holds it (bump with `npm version patch` or `npm version minor --no-git-tag-version`); the build copies it into the manifest.
+
 | Phase | State |
 |---|---|
 | 1. Prime proof | Go: tracks read for 2 languages on 2 titles; overlay in time |
 | 2. Sub-to-sub sync engine | Done: works on real Prime (Fall, 2022: excellent, one piece, in time) |
-| 3. Detection + search | Built, waiting for your test on real Prime + OpenSubtitles |
+| 3. Detection + search | Done: works on real Prime (title right on 2 films, subtitles in ~5 s) |
+| Settings: any language + subtitle look | Built, waiting for your test on real Prime |
 | 4. Audio path | Not started |
 | 5. More sites + polish | Not started |
 
@@ -62,27 +65,35 @@ Results:
 - `web-ext lint`: 0 errors.
 - Not run here: real OpenSubtitles (blocked in the build container), real Prime, Firefox.
 
+Real Prime (your test, 2026-10-01): title and year right on two films, subtitles in time within ~5 s. Feedback: Bulgarian wasn't offered (the list had 30 languages); the lines sat on Prime's control bar in fullscreen and couldn't be moved.
+
+## Settings: any language + subtitle look
+
+What it does:
+- `src/shared/languages.ts`: all 69 OpenSubtitles languages (Bulgarian included) for both choices, sorted by name, in scrolling lists (the dropdowns needed a scroll before showing the rest). The card's "No … subtitles found" uses the same names.
+- With subtitles showing, the card always offers *Show in <other language>* for your languages and *Other language…* (opens Settings; languages save as you pick and the card updates at once). Switching searches only that language; the other language's file stays remembered, so switching back costs no download.
+- `src/shared/look.ts` + `src/content/overlay.ts`: text size (50–200 %), position (0–60 % of the video height from its bottom), text colour, background opacity, all applied live from Settings. While the player's control bar shows, the lines sit just above it, also in fullscreen; this can be turned off. The bar is found in the page about 4 times a second: a wide box in the bottom half of the player that shows (opacity and visibility, also of its ancestors) and holds a visible button, slider or icon. The first bar found is logged: `[SubFix] Player controls found: …`.
+- Keys while our subtitles show: `[` / `]` 0.1 s earlier / later, with Shift 1 s; Alt+↑ / Alt+↓ move the lines up / down 1 % (saved). A short note over the video confirms each key. Prime doesn't see these keys. The nudge resets with the next file. The fit rating stays on the card (*In time · excellent*).
+
+Results:
+- `npm test`: 195 pass, 1 skipped (new `look.test.ts`: languages, layout, keys; `choose.test.ts`: switching language keeps the other pick).
+- `npm run test:e2e`: 14/14 (new: *Show in Bulgarian* and back, then the card follows a Settings change; lines above a mock control bar only while it shows; look applied live, Shift+] nudge, Alt+↑ saved, keys not passed to the page; options saves Bulgarian and the text size).
+- `web-ext lint`: 0 errors.
+- Real Prime (your test, 2026-10-01, 0.1.1): positioning above the controls works. No way to switch to the second language, and the language dropdown needed a scroll; both fixed in 0.1.2.
+- Real Prime (0.1.2): no language button on the card (cause not confirmed: languages only saved with the Save button, now saved as you pick; the card now always shows the language row). The lift followed pause/play, not the bar; 0.1.3 finds the bar itself.
+
 ## Test on Prime
 
 Build: in `extension/`, `npm install`, `npm run build`, then reload SubFix (`chrome://extensions` → reload, or `about:debugging` → Reload).
 
-Setup:
-1. Click the SubFix icon → *Settings* at the bottom of the card. Pick English (and a second language if you like), paste your OpenSubtitles API key, Save. Optionally log in with your OpenSubtitles account. In Firefox, click *Grant access to OpenSubtitles* if it shows.
+1. Settings: pick Bulgarian as second choice. Search a film: English shows, and the card offers *Show in Bulgarian*. Click it: Bulgarian lines in time, and *Show in English* to go back.
+2. With subtitles showing, change size, position, colour and background in Settings: the video should update right away.
+3. Fullscreen: move the mouse so Prime's control bar shows. The lines should sit just above it, and drop back as soon as it hides, paused or playing.
+4. Press `]` / `[` (and with Shift): the note shows the shift, and lines move later / earlier. Alt+↑ / ↓ moves them up / down.
 
-Test (done when: a film with only Dutch subtitles on Prime shows English subtitles in time within ~5 s of pressing the button):
-1. Open Fall (2022), turn on Prime's Dutch subtitles, start playing. Open the console (F12; Firefox Ctrl+Shift+K), filter on `SubFix`.
-2. Click the SubFix icon. Expect "Is this Fall (2022)?". Click *Yes*.
-3. Expect "In time · excellent" (or good) with a release name, and English lines in time, also in fullscreen.
-4. Click *Turn off subtitles* (Prime's Dutch come back), then *Yes* again: it should be instant and say it loaded the file from last time.
-5. Repeat on a second film.
-
-Report back:
-- Browser and version.
-- The `[SubFix]` console lines (they include the time from click to subtitles, each file tried and its rating, and the `Prime catalog:` line).
-- Whether the title/year guess was right, and how many seconds until subtitles showed.
-- Anything confusing on the card; a screenshot if something looks wrong.
+Report back: browser and version; the `[SubFix] Player controls found:` console line; whether the lines follow the bar; whether any key clashes with Prime's own.
 
 ## Open work
 - Series episodes: detection stops them; search is movie-only.
-- Subtitle size, position and colours; ±0.1 s / ±1 s nudge hotkeys (planned after Phase 3).
+- Remember nudges per title (Phase 5).
 - Phase 4 on Firefox: `chrome.tabCapture` doesn't exist there. Prime doesn't need audio (it has its own tracks). For other sites, Firefox needs another audio source, e.g. `captureStream()` / Web Audio on the `<video>`, which only works on non-DRM video.

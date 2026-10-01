@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { download, login, search, type Deps } from '../src/background/opensubtitles.ts';
 import { DEFAULT_SETTINGS, type Settings } from '../src/shared/settings.ts';
+import pkg from '../package.json' with { type: 'json' };
 
 const DAY = 24 * 3600_000;
 const SRT = '1\n00:00:01,000 --> 00:00:02,000\nHi\n';
@@ -88,8 +89,8 @@ test('search reads at most 2 pages, sorted lowercase params and headers, drops m
   assert.equal(first.method, 'GET');
   assert.deepEqual(first.headers, {
     'Api-Key': 'key',
-    'User-Agent': 'SubFix v0.1.0',
-    'X-User-Agent': 'SubFix v0.1.0',
+    'User-Agent': `SubFix v${pkg.version}`,
+    'X-User-Agent': `SubFix v${pkg.version}`,
     Accept: 'application/json',
   });
   assert.ok(res.ok);

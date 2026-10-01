@@ -1,7 +1,6 @@
 {
   "manifest_version": 3,
   "name": "SubFix",
-  "version": "0.1.0",
   "description": "Correctly timed subtitles in your language over web video.",
   "action": { "default_title": "SubFix" },
   "options_ui": { "page": "options.html", "open_in_tab": true },

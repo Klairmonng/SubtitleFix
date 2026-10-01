@@ -3,7 +3,9 @@ import { type Cue, formatTime } from '../core/cues.ts';
 import { type Piece, type Rating, syncToReference } from '../core/sync.ts';
 import type { ContentMessage, HookMessage, Track } from '../page/messages.ts';
 import type { BgRequest, DownloadResponse, SearchResponse } from '../shared/bg-messages.ts';
-import { type Settings, loadSettings } from '../shared/settings.ts';
+import { languageName } from '../shared/languages.ts';
+import { MAX_POSITION, hotkey } from '../shared/look.ts';
+import { type Settings, loadSettings, saveSettings } from '../shared/settings.ts';
 import { Card, type View, titleText } from './card.ts';
 import { Overlay, mainVideo } from './overlay.ts';
 import { type TitleGuess, guessTitle } from './prime.ts';
@@ -26,6 +28,8 @@ let nextId = 1;
 /** Bumped to cancel the search or file load in progress. */
 let runId = 0;
 let busy = false;
+/** Language of the OpenSubtitles file on the video; undefined for a file loaded from disk. */
+let shownLanguage: string | undefined;
 
 function log(line: string) {
   console.log(`[SubFix] ${line}`);
@@ -113,10 +117,14 @@ function sync(ref: Reference, cues: Cue[]): { cues: Cue[]; rating: Rating } {
   return r;
 }
 
+/** The user's languages other than the one on the video. */
+const otherLanguages = (settings: Settings) => settings.languages.filter((l) => l.toLowerCase() !== shownLanguage?.toLowerCase());
+
 /** Put cues on the video and say how well they fit. `rating` undefined: not synced (no Prime track). */
-function display(cues: Cue[], name: string, rating: Rating | undefined, note?: string) {
+function display(cues: Cue[], name: string, rating: Rating | undefined, settings: Settings, guess?: TitleGuess, note?: string) {
   overlay.setCues(cues);
   card.on = true;
+  card.switchTo = guess && { guess, languages: otherLanguages(settings) };
   const text =
     rating === undefined ? 'Shown as is · not synced'
     : good(rating) ? `In time · ${rating}`
@@ -128,15 +136,6 @@ function display(cues: Cue[], name: string, rating: Rating | undefined, note?: s
 
 // --- Finding subtitles on OpenSubtitles --------------------------------------------------
 
-const languageNames = new Intl.DisplayNames(['en'], { type: 'language' });
-const languageName = (code: string) => {
-  try {
-    return languageNames.of(code) ?? code;
-  } catch {
-    return code;
-  }
-};
-
 async function send<R>(req: BgRequest): Promise<R> {
   const res = (await chrome.runtime.sendMessage(req)) as R | undefined;
   if (res === undefined) throw new Error('no answer from the SubFix background');
@@ -146,8 +145,8 @@ async function send<R>(req: BgRequest): Promise<R> {
 const failed = (e: unknown) => ({ ok: false as const, error: String(e) });
 const memoryKey = (g: TitleGuess) => `title:${g.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')}|${g.year ?? ''}`;
 
-/** Search, try files and show the first that fits (see chooseFile), reporting progress on the card. */
-async function findSubtitles(guess: TitleGuess) {
+/** Search, try files and show the first that fits (see chooseFile), reporting progress on the card. `only`: this language instead of the user's. */
+async function findSubtitles(guess: TitleGuess, only?: string) {
   const t0 = performance.now();
   const id = ++runId;
   const stale = () => id !== runId;
@@ -160,14 +159,15 @@ async function findSubtitles(guess: TitleGuess) {
     if (playing?.episode) return card.show(episodeView(playing));
     const label = titleText(guess);
     const key = memoryKey(guess);
+    const languages = only ? [only] : settings.languages;
     const duration = mainVideo()?.duration ?? NaN;
     const ref = await reference(duration);
     if (stale()) return;
-    log(`${label}: searching ${settings.languages.join('/')}${ref ? `, syncing to ${ref.track.name}` : ', no Prime track to sync to'}`);
+    log(`${label}: searching ${languages.join('/')}${ref ? `, syncing to ${ref.track.name}` : ', no Prime track to sync to'}`);
     const outcome = await chooseFile(
-      { year: guess.year, languages: settings.languages, duration },
+      { year: guess.year, languages, duration },
       {
-        search: () => send<SearchResponse>({ type: 'search', title: guess.title, year: guess.year, languages: settings.languages }).catch(failed),
+        search: () => send<SearchResponse>({ type: 'search', title: guess.title, year: guess.year, languages }).catch(failed),
         download: (fileId) => send<DownloadResponse>({ type: 'download', fileId }).catch(failed),
         sync: ref && ((cues) => sync(ref, cues)),
         load: async () => ((await chrome.storage.local.get(key))[key] as Memory | undefined) ?? { misfits: [] },
@@ -178,7 +178,7 @@ async function findSubtitles(guess: TitleGuess) {
       },
     );
     if (stale()) return;
-    report(outcome, guess, settings, t0);
+    report(outcome, guess, settings, languages, t0);
   } finally {
     if (!stale()) busy = false;
   }
@@ -190,13 +190,14 @@ function stepView(s: Step, label: string): View {
   return { kind: 'status', tone: 'busy', text: `Trying ${s.n} of ${s.total}…`, detail: s.file.release };
 }
 
-function report(o: Outcome, guess: TitleGuess, settings: Settings, t0: number) {
+function report(o: Outcome, guess: TitleGuess, settings: Settings, languages: string[], t0: number) {
   const label = titleText(guess);
   const retry = { kind: 'status', retry: guess } as const;
   switch (o.kind) {
     case 'shown': {
       const left = o.remaining !== undefined && o.remaining <= 2 ? `${o.remaining} downloads left today` : '';
-      display(o.cues, o.file.release, o.rating, left);
+      shownLanguage = o.file.language;
+      display(o.cues, o.file.release, o.rating, settings, guess, left);
       log(`Showing ${o.file.release} (${o.file.language}) ${seconds(t0)} after the click: ${o.rating ?? 'not synced'}; ${o.downloads} new download(s).`);
       return;
     }
@@ -206,8 +207,8 @@ function report(o: Outcome, guess: TitleGuess, settings: Settings, t0: number) {
       log(`${label}: search failed: ${o.error}`);
       return card.show({ ...retry, tone: 'error', text: 'Search failed', detail: o.error, settings: true });
     case 'no-results': {
-      const languages = settings.languages.map(languageName).join(' or ');
-      return card.show({ ...retry, tone: 'warn', text: `No ${languages} subtitles found for ${label}.` });
+      const names = languages.map(languageName).join(' or ');
+      return card.show({ ...retry, tone: 'warn', text: `No ${names} subtitles found for ${label}.` });
     }
     case 'quota':
       log(`${label}: download limit reached.`);
@@ -256,13 +257,16 @@ async function loadFile(f: File) {
     log(`File ${f.name}: ${summary(cues)}`);
     if (!cues.length) return card.show({ kind: 'status', tone: 'error', text: 'No subtitle lines found', detail: f.name });
     const ref = await reference(mainVideo()?.duration ?? NaN);
+    const settings = await loadSettings();
     if (id !== runId) return;
+    shownLanguage = undefined;
+    const guess = guessTitle();
     if (!ref) {
       log('No Prime track to sync against; showing the file as is.');
-      return display(cues, f.name, undefined);
+      return display(cues, f.name, undefined, settings, guess);
     }
     const r = sync(ref, cues);
-    display(r.rating === 'poor' ? cues : r.cues, f.name, r.rating);
+    display(r.rating === 'poor' ? cues : r.cues, f.name, r.rating, settings, guess);
   } catch (e) {
     log(`File ${f.name}: failed: ${e}`);
     card.show({ kind: 'status', tone: 'error', text: 'Could not read the file', detail: String(e) });
@@ -342,7 +346,43 @@ chrome.runtime.onMessage.addListener((msg) => {
   if (card.toggle() && !busy && !card.on) void start();
 });
 
-// The API key was just saved in the options page: move on to the title question.
+// Nudge and move our subtitles while they show (keys in look.ts); the player doesn't see these keys.
+window.addEventListener(
+  'keydown',
+  (e) => {
+    const key = overlay.active && hotkey(e);
+    const target = e.composedPath()[0];
+    if (!key || (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT|SUBFIX-UI)$/.test(target.tagName)))) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if ('nudge' in key) {
+      overlay.offset = Math.round((overlay.offset + key.nudge) * 10) / 10;
+      const s = overlay.offset;
+      overlay.toast(`Subtitles ${s > 0 ? '+' : ''}${s.toFixed(1)} s${s > 0 ? ' (later)' : s < 0 ? ' (earlier)' : ''}`);
+      log(`Nudged: ${s.toFixed(1)} s`);
+    } else {
+      void loadSettings().then((s) => {
+        const position = Math.min(MAX_POSITION, Math.max(0, s.position + key.move));
+        overlay.toast(`Position ${position}%`);
+        return saveSettings({ position });
+      });
+    }
+  },
+  true,
+);
+
+void loadSettings().then((s) => overlay.setLook(s));
+
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && changes.settings && card.isOpen && card.view === NO_KEY) void start();
+  if (area !== 'local' || !changes.settings) return;
+  void loadSettings().then((s) => {
+    overlay.setLook(s);
+    // Languages changed in Settings: offer the new ones.
+    if (card.on && card.switchTo && card.view) {
+      card.switchTo = { ...card.switchTo, languages: otherLanguages(s) };
+      card.show(card.view);
+    }
+  });
+  // The API key was just saved in the options page: move on to the title question.
+  if (card.isOpen && card.view === NO_KEY) void start();
 });

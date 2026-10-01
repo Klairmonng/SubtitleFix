@@ -1,3 +1,4 @@
+import { languageName } from '../shared/languages.ts';
 import { createHost, keepMounted } from './mount.ts';
 import type { TitleGuess } from './prime.ts';
 
@@ -17,7 +18,8 @@ export type View =
     };
 
 interface CardActions {
-  search(guess: TitleGuess): void;
+  /** `language`: search only this one instead of the user's languages. */
+  search(guess: TitleGuess, language?: string): void;
   loadFile(file: File): void;
   turnOff(): void;
   openSettings(): void;
@@ -72,8 +74,10 @@ const CSS = `
 /** The SubFix card: top right, above the player (also in fullscreen). The toolbar icon toggles it. */
 export class Card {
   view?: View;
-  /** Our subtitles are on the video: offer to turn them off. */
+  /** Our subtitles are on the video: offer other languages and to turn them off. */
   on = false;
+  /** With subtitles on: "Show in <language>" for each of these, searching this title. */
+  switchTo?: { guess: TitleGuess; languages: string[] };
   private readonly host: HTMLElement;
   private readonly main: HTMLElement;
   private timer = 0;
@@ -149,7 +153,16 @@ export class Card {
       if (view.settings) parts.push(h('div', { className: 'action' }, h('button', { className: 'secondary', onclick: () => this.actions.openSettings() }, 'Open settings')));
       if (view.retry) parts.push(this.form(view.retry));
     }
-    if (this.on) parts.push(h('div', { className: 'action' }, h('button', { className: 'secondary', onclick: () => this.actions.turnOff() }, 'Turn off subtitles')));
+    if (this.on) {
+      const sw = this.switchTo;
+      parts.push(
+        h('div', { className: 'row action' },
+          ...(sw?.languages ?? []).map((code) => h('button', { className: 'secondary', onclick: () => this.actions.search(sw!.guess, code) }, `Show in ${languageName(code)}`)),
+          h('button', { className: 'link', title: 'Choose your languages in Settings', onclick: () => this.actions.openSettings() }, 'Other language…'),
+        ),
+        h('div', { className: 'action' }, h('button', { className: 'secondary', onclick: () => this.actions.turnOff() }, 'Turn off subtitles')),
+      );
+    }
     this.main.replaceChildren(...parts);
   }
 
