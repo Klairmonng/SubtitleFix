@@ -88,6 +88,39 @@ test('load: a file track is fetched as is', async () => {
 
 // --- Page world: cues a script added to a text track ---------------------------------------
 
+test('HLS: a master playlist lists its subtitle renditions; a rendition playlist being fetched is the one shown', () => {
+  const sniffer = genericSniffer();
+  const master = [
+    '#EXTM3U',
+    '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",LANGUAGE="nl",NAME="Nederlands",URI="subs/nl.m3u8"',
+    '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",LANGUAGE="en",NAME="English",FORCED=YES,URI="subs/en-forced.m3u8"',
+    '#EXT-X-STREAM-INF:BANDWIDTH=800000,SUBTITLES="subs"',
+    'video/720.m3u8',
+  ].join('\n');
+  assert.ok(sniffer.wants('https://cdn.example/film/master.m3u8?token=1'));
+  const found = sniffer.read('https://cdn.example/film/master.m3u8', master)!;
+  assert.deepEqual(found.tracks?.map((t) => [t.url, t.language, t.kind]), [
+    ['https://cdn.example/film/subs/nl.m3u8', 'nl', 'subtitle'],
+    ['https://cdn.example/film/subs/en-forced.m3u8', 'en', 'forced'],
+  ]);
+  assert.match(found.note!, /HLS subtitles in .*master\.m3u8: Nederlands/);
+  assert.equal(sniffer.read('https://cdn.example/film/master.m3u8', master), undefined, 'the same list again says nothing');
+  assert.deepEqual(sniffer.read('https://cdn.example/film/subs/nl.m3u8?t=2', '#EXTM3U\n#EXTINF:6,\nnl-1.vtt'), { used: 'https://cdn.example/film/subs/nl.m3u8' });
+  assert.equal(sniffer.read('https://cdn.example/film/video/720.m3u8', '#EXTM3U\n#EXTINF:6,\n1.ts'), undefined);
+});
+
+test('HLS: a rendition loads as one WebVTT from its playlist and segments', async () => {
+  const sniffer = genericSniffer();
+  sniffer.read('https://cdn.example/master.m3u8', '#EXTM3U\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="s",LANGUAGE="nl",NAME="NL",URI="nl.m3u8"\n');
+  const files: Record<string, string> = {
+    'https://cdn.example/nl.m3u8': '#EXTM3U\n#EXTINF:6,\nnl-1.vtt\n#EXTINF:6,\nnl-2.vtt\n#EXT-X-ENDLIST\n',
+    'https://cdn.example/nl-1.vtt': 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nOne\n',
+    'https://cdn.example/nl-2.vtt': 'WEBVTT\n\n00:00:07.000 --> 00:00:08.000\nTwo\n',
+  };
+  const text = await sniffer.load!({ url: 'https://cdn.example/nl.m3u8', language: 'nl', name: 'NL', kind: 'subtitle', format: 'vtt' }, async (u) => files[u]);
+  assert.deepEqual(parseSubtitles(text).map((c) => [c.start, c.text]), [[1, 'One'], [7, 'Two']]);
+});
+
 test('cues become WebVTT that parses back to the same lines; text-less cues and blank lines in text go', () => {
   const cues = [
     { startTime: 3725.5, endTime: 3727.25, text: '<i>Hello</i>\r\nthere' },

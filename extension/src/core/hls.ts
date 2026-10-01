@@ -15,6 +15,8 @@
  * WebVTT joiners of shaka-player and N_m3u8DL-RE (ideas only; no code taken).
  */
 
+import type { Track } from '../page/messages.ts';
+
 const TICKS_PER_SECOND = 90_000;
 /** MPEG-TS timestamps are 33 bits: they wrap after about 26.5 hours. */
 const WRAP = 2 ** 33;
@@ -231,4 +233,11 @@ export async function loadWebVtt(
   const urls = [...new Set(segments.map((s) => s.url))];
   const texts = await mapLimit(urls, options.concurrency ?? CONCURRENCY, fetchText);
   return { ...joinWebVtt(texts), segments: urls.length, discontinuities: segments.at(-1)?.discontinuity ?? 0 };
+}
+
+/** A rendition as a track: forced (FORCED=YES or a forced group), SDH ([CC] or its characteristics) or plain. */
+export function renditionTrack(r: Rendition): Track {
+  const sdh = /describes-music-and-sound/.test(r.characteristics) || /\[CC\]|\bSDH\b/i.test(r.name);
+  const kind = r.forced || /forced/i.test(r.groupId) ? 'forced' : sdh ? 'sdh' : 'subtitle';
+  return { url: r.url, language: r.language, name: r.name, kind, format: 'vtt' };
 }

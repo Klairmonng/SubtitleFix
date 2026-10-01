@@ -1,7 +1,8 @@
-// Any other site, page world: subtitle files the page fetches (.vtt, .srt, .ttml/.dfxp, subtitle .xml) and the
-// page's own text tracks (<track> elements, and tracks a player script fills with cues).
-// SubFix lands here on a toolbar click, so responses from before the click were missed; text tracks are not.
-// HLS subtitle renditions are not read here.
+// Any other site, page world: subtitle files the page fetches (.vtt, .srt, .ttml/.dfxp, subtitle .xml), HLS subtitle
+// renditions, and the page's own text tracks (<track> elements, and tracks a player script fills with cues).
+// SubFix lands here on a toolbar click, so responses from before the click were missed: the playlists and files the
+// page loaded are fetched again (the browser's resource timing lists them); text tracks are read as they are.
+import { isMasterPlaylist, loadWebVtt, renditionTrack, subtitleRenditions } from '../../core/hls.ts';
 import type { Track } from '../../page/messages.ts';
 import type { Sniffed, Sniffer } from '../types.ts';
 
@@ -14,6 +15,11 @@ const TEXT_TRACK = 'texttrack:';
 const DIALOGUE = new Set(['subtitles', 'captions']);
 /** Fewer lines than this is a piece of a stream (an HLS segment), not a film's subtitles. */
 const MIN_LINES = 10;
+const PLAYLIST = /\.m3u8$/i;
+/** Loaded before SubFix: at most this many playlists are fetched again, and subtitle files only when this few
+ * (more are an HLS rendition's segments, read through its playlist). */
+const MAX_EARLIER_PLAYLISTS = 10;
+const MAX_EARLIER_FILES = 5;
 
 const pathOf = (url: string) => url.split(/[?#]/)[0];
 
@@ -107,6 +113,8 @@ function loaded(el: HTMLTrackElement): Promise<void> {
 export function genericSniffer(): Sniffer {
   /** Subtitle files the page fetched, by path. */
   const files = new Map<string, Track>();
+  /** HLS subtitle renditions of the master playlists the page fetched, by media playlist path. */
+  const renditions = new Map<string, Track>();
   /** The page's text tracks at the last look. */
   let texts: Track[] = [];
   /** Text tracks by their track URL: a pseudo URL for tracks without a file, else their <track> element's src. */
@@ -117,7 +125,7 @@ export function genericSniffer(): Sniffer {
   /** Every track seen, text tracks first; one per file path. */
   function all(): Track[] {
     const seen = new Set<string>();
-    return [...texts, ...files.values()].filter((t) => !seen.has(pathOf(t.url)) && seen.add(pathOf(t.url)));
+    return [...texts, ...renditions.values(), ...files.values()].filter((t) => !seen.has(pathOf(t.url)) && seen.add(pathOf(t.url)));
   }
 
   /** The page's dialogue text tracks, and the URL of the one the browser shows. */
@@ -156,10 +164,24 @@ export function genericSniffer(): Sniffer {
     }
   }
 
+  /** A master playlist lists the renditions; a rendition's media playlist being fetched means it is the one shown. */
+  function readPlaylist(url: string, body: string): Sniffed | undefined {
+    const path = pathOf(url);
+    if (!isMasterPlaylist(body)) {
+      const shown = renditions.get(path);
+      return shown && { used: shown.url };
+    }
+    const fresh = subtitleRenditions(body, url).map(renditionTrack).filter((t) => !renditions.has(pathOf(t.url)));
+    if (!fresh.length) return undefined;
+    for (const t of fresh) renditions.set(pathOf(t.url), t);
+    return { tracks: all(), note: `HLS subtitles in ${path}: ${fresh.map((t) => describe(t)).join('; ')}` };
+  }
+
   return {
-    wants: isSubtitleUrl,
+    wants: (url) => isSubtitleUrl(url) || PLAYLIST.test(pathOf(url)),
 
     read(url, body) {
+      if (PLAYLIST.test(pathOf(url))) return readPlaylist(url, body);
       const format = subtitleFormat(body);
       if (!format) return undefined;
       const path = pathOf(url);
@@ -174,6 +196,7 @@ export function genericSniffer(): Sniffer {
 
     async load(track, fetchText) {
       if (track.url.startsWith(TEXT_TRACK)) return cuesOf(track.url);
+      if (renditions.has(pathOf(track.url))) return (await loadWebVtt(track.url, fetchText)).text;
       try {
         return await fetchText(track.url);
       } catch (err) {
@@ -228,8 +251,21 @@ export function genericSniffer(): Sniffer {
       }
       for (const video of document.querySelectorAll('video')) watch(video);
       look();
+      // Through the hook's fetch, which reads them as if the player had just fetched them; one at a time, so a
+      // master playlist is read before its renditions' playlists.
+      void (async () => {
+        for (const url of earlier()) await fetch(url).then((r) => r.text(), () => {});
+      })();
     },
   };
+}
+
+/** Playlists and subtitle files the page loaded (resource timing), in load order. */
+function earlier(): string[] {
+  const urls = [...new Set(performance.getEntriesByType('resource').map((e) => e.name))];
+  const playlists = urls.filter((u) => PLAYLIST.test(pathOf(u))).slice(0, MAX_EARLIER_PLAYLISTS);
+  const files = urls.filter(isSubtitleUrl);
+  return [...playlists, ...(files.length <= MAX_EARLIER_FILES ? files : [])];
 }
 
 export const sniffer: Sniffer = genericSniffer();

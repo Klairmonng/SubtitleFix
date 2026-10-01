@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CDPSession, Frame, Page } from 'playwright';
-import { REF, VIDEO, background, ctx, launch, logs, osCalls, resetStorage, squash, srt, until } from './helpers.ts';
+import { REF, VIDEO, background, ctx, launch, logs, osCalls, resetStorage, squash, srt, stamp, until } from './helpers.ts';
 
 const SITE = 'https://movies.opensubtitles.com';
 const PLAYER = 'https://player.opensubtitles.com';
@@ -47,10 +47,34 @@ fetch('/subs/fall.nl.vtt').then((r) => r.text()).then((text) => {
 /** Fetches its subtitle file only when asked (as players do on play), with fetch: after SubFix is there. */
 const LATER = `window.loadSubtitles = () => fetch('/subs/fall.nl.srt');`;
 
+/** An HLS film: the master playlist lists a Dutch WebVTT rendition in 10 segments, each with its X-TIMESTAMP-MAP. */
+const SEGMENTS = 10;
+const SEGMENT_SECS = 180;
+const segment = (k: number) =>
+  'WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:900000,LOCAL:00:00:00.000\n\n' +
+  REF.map((t, i) => ({ t, i }))
+    .filter(({ t }) => Math.floor(t / SEGMENT_SECS) === k)
+    .map(({ t, i }) => `${stamp(t).replace(',', '.')} --> ${stamp(t + 1.4).replace(',', '.')}\nRegel ${i + 1}\n`)
+    .join('\n');
+const HLS: Record<string, string> = {
+  '/hls/master.m3u8': `#EXTM3U
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",LANGUAGE="nl",NAME="Nederlands",URI="subs/nl.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=800000,SUBTITLES="subs"
+video/720.m3u8
+`,
+  '/hls/subs/nl.m3u8': `#EXTM3U\n#EXT-X-TARGETDURATION:${SEGMENT_SECS}\n${Array.from({ length: SEGMENTS }, (_, k) => `#EXTINF:${SEGMENT_SECS},\nnl-${k}.vtt\n`).join('')}#EXT-X-ENDLIST\n`,
+  ...Object.fromEntries(Array.from({ length: SEGMENTS }, (_, k) => [`/hls/subs/nl-${k}.vtt`, segment(k)])),
+};
+/** Reads its subtitles as an HLS player does, at once: before SubFix is there. */
+const HLS_PLAYER = `window.hlsRead = (async () => {
+  for (const u of ['/hls/master.m3u8', '/hls/subs/nl.m3u8', ...Array.from({ length: ${SEGMENTS} }, (_, k) => '/hls/subs/nl-' + k + '.vtt')]) await fetch(u);
+})();`;
+
 const PAGES: Record<string, string> = {
   '/watch/fall': trackPage(true),
   '/watch/notrack': trackPage(false),
   '/watch/later': trackPage(false, LATER),
+  '/watch/hls': trackPage(false, HLS_PLAYER),
   '/embed/fall': framePage(PLAYER),
   '/blocked/fall': framePage(EMBED),
 };
@@ -60,6 +84,7 @@ launch(async (ctx) => {
     await ctx.route(`${origin}/**`, (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path.endsWith('.webm')) return route.fulfill({ contentType: 'video/webm', body: VIDEO });
+      if (HLS[path]) return route.fulfill({ contentType: path.endsWith('.vtt') ? 'text/vtt' : 'application/vnd.apple.mpegurl', body: HLS[path] });
       if (path.endsWith('.vtt')) return route.fulfill({ contentType: 'text/vtt', body: vtt(REF, 'Regel') });
       if (path.endsWith('.srt')) return route.fulfill({ contentType: 'text/plain', body: srt(REF, 'Regel') });
       if (path.startsWith('/player/')) return route.fulfill({ contentType: 'text/html', body: playerPage(origin) });
@@ -114,12 +139,18 @@ async function cardShows(page: Page, text: string | RegExp): Promise<string> {
   return last;
 }
 
-/** Click the card's button with this text (frames sit at the top left, so their coordinates are the page's). */
+/** Click the card's button with this text (frames sit at the top left, so their coordinates are the page's).
+ * The card re-renders when tracks arrive: a button gone before it was measured is looked up again. */
 async function click(page: Page, label: string) {
-  const node = (await nodes(page)).find((n) => n.nodeName === 'BUTTON' && squash(textOf(n)) === label);
-  if (!node) assert.fail(`"${label}" not found in: ${await card(page)}`);
-  const { model } = (await sessions.get(page)!.send('DOM.getBoxModel', { nodeId: node.nodeId })) as { model: { content: number[] } };
-  const [x1, y1, , , x3, y3] = model.content;
+  let box: number[] | undefined;
+  await until(async () => {
+    const node = (await nodes(page)).find((n) => n.nodeName === 'BUTTON' && squash(textOf(n)) === label);
+    if (!node) assert.fail(`"${label}" not found in: ${await card(page)}`);
+    const got = await sessions.get(page)!.send('DOM.getBoxModel', { nodeId: node.nodeId }).catch(() => undefined);
+    box = (got as { model: { content: number[] } } | undefined)?.model.content;
+    return !!box;
+  }, `"${label}" measured`);
+  const [x1, y1, , , x3, y3] = box!;
   await page.mouse.click((x1 + x3) / 2, (y1 + y3) / 2);
 }
 
@@ -233,6 +264,16 @@ test('a subtitle file the page fetches after the click is the track files sync t
   await click(page, 'Yes');
   assert.match(await cardShows(page, /In time|Shown/), /In time · excellent/);
   assert.ok(logs.some((l) => l.includes('is showing fall.nl.srt; files sync to it.')), logs.join('\n'));
+});
+
+test('an HLS player that read its subtitles before the click: its playlists are read again, files sync to its rendition', async () => {
+  await resetStorage();
+  const { page } = await open('/watch/hls');
+  await page.evaluate(() => (window as any).hlsRead);
+  assert.match(await confirm(page), /In time · excellent Fall\.2022\.720p\.BluRay\.x264/);
+  assert.ok(logs.some((l) => /HLS subtitles in \S+\/hls\/master\.m3u8: Nederlands/.test(l)), logs.join('\n'));
+  assert.ok(logs.some((l) => l.includes('is showing Nederlands; files sync to it.')), logs.join('\n'));
+  assert.ok(logs.some((l) => /synced to Nederlands in \d+ ms: excellent \(×1\.0417, \+6\.42 s\)/.test(l)), logs.join('\n'));
 });
 
 test('a player frame SubFix may not read: the click says so, the next click asks for that origin only, during the click', async () => {

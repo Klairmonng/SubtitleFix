@@ -8,7 +8,7 @@
 //   Firefox's picture-in-picture code reads the time from Disney's player object, not the video: worth checking.
 // - Titles come from DmcVideo (older API) or the explore API's playerExperience responses.
 import { formatTime } from '../../core/cues.ts';
-import { type Rendition, isMasterPlaylist, loadWebVtt, mediaSegments, subtitleRenditions } from '../../core/hls.ts';
+import { isMasterPlaylist, loadWebVtt, mediaSegments, renditionTrack, subtitleRenditions } from '../../core/hls.ts';
 import { parseTitle, toYear } from '../../core/title.ts';
 import type { Track } from '../../page/messages.ts';
 import type { Sniffed, Sniffer, TitleGuess } from '../types.ts';
@@ -43,12 +43,6 @@ function find(node: unknown, match: (o: Json, key: string) => boolean, key = '')
   return undefined;
 }
 
-/** A rendition as a track: forced (FORCED=YES or a forced group), SDH ([CC] or its characteristics) or plain. */
-export function toTrack(r: Rendition): Track {
-  const sdh = /describes-music-and-sound/.test(r.characteristics) || /\[CC\]|\bSDH\b/i.test(r.name);
-  const kind = r.forced || /forced/i.test(r.groupId) ? 'forced' : sdh ? 'sdh' : 'subtitle';
-  return { url: r.url, language: r.language, name: r.name, kind, format: 'vtt' };
-}
 
 function guess(raw: unknown, episode: boolean, year?: unknown): TitleGuess | undefined {
   const parsed = typeof raw === 'string' ? parseTitle(raw) : undefined;
@@ -110,7 +104,7 @@ export function disneySniffer(): Sniffer {
   }
 
   function readMaster(url: string, body: string): Sniffed {
-    const tracks = [...new Map(subtitleRenditions(body, url).map((r) => [r.url, toTrack(r)])).values()];
+    const tracks = [...new Map(subtitleRenditions(body, url).map((r) => [r.url, renditionTrack(r)])).values()];
     if (!tracks.length) return { note: `Disney+ playlist without subtitles: ${path(url)}` };
     const paths = new Map(tracks.map((t) => [path(t.url), t]));
     // Another title (or another set of renditions): forget the last one's.

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import { contentTitle, disneySniffer, toTrack } from '../src/sites/disney/page.ts';
+import { renditionTrack } from '../src/core/hls.ts';
+import { contentTitle, disneySniffer } from '../src/sites/disney/page.ts';
 import { parseSrt } from '../src/core/srt.ts';
 import type { Sniffed, Sniffer } from '../src/sites/types.ts';
 
@@ -57,9 +58,9 @@ test('master playlist: the subtitle renditions as tracks, forced and SDH told ap
 
 test('track kinds: SDH from its characteristics, forced from its group', () => {
   const base = { url: 'u', language: 'en', name: 'English', groupId: 'sub-main', forced: false, characteristics: '' };
-  assert.equal(toTrack({ ...base, characteristics: 'public.accessibility.describes-music-and-sound' }).kind, 'sdh');
-  assert.equal(toTrack({ ...base, groupId: 'sub-forced' }).kind, 'forced');
-  assert.equal(toTrack(base).kind, 'subtitle');
+  assert.equal(renditionTrack({ ...base, characteristics: 'public.accessibility.describes-music-and-sound' }).kind, 'sdh');
+  assert.equal(renditionTrack({ ...base, groupId: 'sub-forced' }).kind, 'forced');
+  assert.equal(renditionTrack(base).kind, 'subtitle');
 });
 
 test('the player fetching one subtitle playlist: that rendition is shown, told 2 s later and once', (t) => {
