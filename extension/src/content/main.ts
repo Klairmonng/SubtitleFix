@@ -6,24 +6,30 @@ import type { BgRequest, DownloadResponse, SearchResponse } from '../shared/bg-m
 import { languageName } from '../shared/languages.ts';
 import { MAX_POSITION, hotkey } from '../shared/look.ts';
 import { type Settings, loadSettings, saveSettings } from '../shared/settings.ts';
+import { siteFor } from '../sites/sites.ts';
+import type { TitleGuess } from '../sites/types.ts';
 import { Card, type View, titleText } from './card.ts';
 import { Overlay, mainVideo } from './overlay.ts';
-import { type TitleGuess, guessTitle } from './prime.ts';
 
-/** A Prime track that hasn't arrived by then never will. */
+/** A track that hasn't arrived by then never will. */
 const FETCH_TIMEOUT_MS = 20_000;
+
+const site = siteFor(location.hostname);
+/** The latest title the page-world sniffer read. */
+let sniffedTitle: TitleGuess | undefined;
+const guessTitle = () => site.guessTitle(sniffedTitle);
 
 interface Reference {
   track: Track;
   cues: Cue[];
 }
 
-const overlay = new Overlay();
+const overlay = new Overlay((hide) => site.hideCaptions(hide));
 const card = new Card({ search: findSubtitles, loadFile, turnOff, openSettings, closed });
 let tracks: Track[] = [];
-/** The non-forced track Prime fetched to show: the timing reference for files. */
+/** The non-forced track the site fetched to show: the timing reference for files. */
 let shownTrack: Track | undefined;
-const pending = new Map<number, (m: Extract<HookMessage, { type: 'fetched' }>) => void>();
+const pending = new Map<number, (m: Extract<HookMessage, { type: 'loaded' }>) => void>();
 let nextId = 1;
 /** Bumped to cancel the search or file load in progress. */
 let runId = 0;
@@ -42,9 +48,10 @@ function summary(cues: Cue[]): string {
 
 const seconds = (since: number) => `${((performance.now() - since) / 1000).toFixed(2)} s`;
 
-function fetchViaPage(url: string): Promise<string> {
+/** The track's subtitle text, loaded in the page (the site's sniffer may assemble it, e.g. from HLS segments). */
+function loadViaPage(track: Track): Promise<string> {
   const id = nextId++;
-  window.postMessage({ source: 'subfix-content', type: 'fetch', id, url } satisfies ContentMessage, location.origin);
+  window.postMessage({ source: 'subfix-content', type: 'load', id, track } satisfies ContentMessage, location.origin);
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(id);
@@ -68,7 +75,7 @@ const fetched = new Map<string, Promise<Cue[]>>();
 function cuesOf(t: Track): Promise<Cue[]> {
   let cues = fetched.get(t.url);
   if (!cues) {
-    cues = fetchViaPage(t.url).then(parseSubtitles);
+    cues = loadViaPage(t).then(parseSubtitles);
     cues.catch(() => fetched.delete(t.url));
     fetched.set(t.url, cues);
   }
@@ -83,7 +90,7 @@ async function readTrack(t: Track) {
   }
 }
 
-/** Prime's track to sync files to, or undefined if there is none that belongs to this video. */
+/** The site's track to sync files to, or undefined if there is none that belongs to this video. */
 async function reference(duration: number): Promise<Reference | undefined> {
   const track = referenceTrack();
   if (!track) return undefined;
@@ -120,7 +127,7 @@ function sync(ref: Reference, cues: Cue[]): { cues: Cue[]; rating: Rating } {
 /** The user's languages other than the one on the video. */
 const otherLanguages = (settings: Settings) => settings.languages.filter((l) => l.toLowerCase() !== shownLanguage?.toLowerCase());
 
-/** Put cues on the video and say how well they fit. `rating` undefined: not synced (no Prime track). */
+/** Put cues on the video and say how well they fit. `rating` undefined: not synced (no site track). */
 function display(cues: Cue[], name: string, rating: Rating | undefined, settings: Settings, guess?: TitleGuess, note?: string) {
   overlay.setCues(cues);
   card.on = true;
@@ -129,8 +136,8 @@ function display(cues: Cue[], name: string, rating: Rating | undefined, settings
     rating === undefined ? 'Shown as is · not synced'
     : good(rating) ? `In time · ${rating}`
     : rating === 'uncertain' ? 'Shown · timing uncertain'
-    : 'Shown as is · does not match Prime’s timing';
-  const why = rating === undefined ? 'Prime has no subtitle track here to sync to.' : '';
+    : `Shown as is · does not match ${site.name}’s timing`;
+  const why = rating === undefined ? `${site.name} has no subtitle track here to sync to.` : '';
   card.show({ kind: 'status', tone: good(rating) ? 'ok' : 'warn', text, detail: [name, why, note].filter(Boolean).join('\n') });
 }
 
@@ -163,7 +170,7 @@ async function findSubtitles(guess: TitleGuess, only?: string) {
     const duration = mainVideo()?.duration ?? NaN;
     const ref = await reference(duration);
     if (stale()) return;
-    log(`${label}: searching ${languages.join('/')}${ref ? `, syncing to ${ref.track.name}` : ', no Prime track to sync to'}`);
+    log(`${label}: searching ${languages.join('/')}${ref ? `, syncing to ${ref.track.name}` : `, no ${site.name} track to sync to`}`);
     const outcome = await chooseFile(
       { year: guess.year, languages, duration },
       {
@@ -262,7 +269,7 @@ async function loadFile(f: File) {
     shownLanguage = undefined;
     const guess = guessTitle();
     if (!ref) {
-      log('No Prime track to sync against; showing the file as is.');
+      log(`No ${site.name} track to sync against; showing the file as is.`);
       return display(cues, f.name, undefined, settings, guess);
     }
     const r = sync(ref, cues);
@@ -318,11 +325,13 @@ function newTitle() {
 window.addEventListener('message', (e: MessageEvent<HookMessage>) => {
   if (e.source !== window || e.data?.source !== 'subfix-hook') return;
   const m = e.data;
-  if (m.type === 'fetched') {
+  if (m.type === 'loaded') {
     pending.get(m.id)?.(m);
     pending.delete(m.id);
+  } else if (m.type === 'title') {
+    sniffedTitle = m.guess;
   } else if (m.type === 'tracks') {
-    // Prime fetches playback resources several times per film: only a different list is a new title.
+    // Players fetch their track list several times per film: only a different list is a new title.
     const paths = (list: Track[]) => list.map((t) => path(t.url)).sort().join('\n');
     if (paths(m.tracks) === paths(tracks)) return;
     const first = !tracks.length;
@@ -333,16 +342,15 @@ window.addEventListener('message', (e: MessageEvent<HookMessage>) => {
     const t = tracks.find((x) => path(x.url) === path(m.url));
     if (t && !isForced(t) && t !== shownTrack) {
       shownTrack = t;
-      log(`Prime is showing ${t.name}; files sync to it.`);
+      log(`${site.name} is showing ${t.name}; files sync to it.`);
       readTrack(t);
     }
-  } else if (m.type === 'resources-without-tracks') {
-    log(`Playback resources without subtitle tracks (${path(m.endpoint)}); top-level keys: ${m.keys.join(', ')}`);
   }
 });
 
+// The background sends this to the one frame that should show the card.
 chrome.runtime.onMessage.addListener((msg) => {
-  if (msg !== 'toggle-panel' || window !== window.top) return;
+  if (msg !== 'toggle-panel') return;
   if (card.toggle() && !busy && !card.on) void start();
 });
 
