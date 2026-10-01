@@ -5,15 +5,12 @@ import { parseTtml } from '../core/ttml.ts';
 import type { ContentMessage, HookMessage, Track } from '../page/messages.ts';
 import { Overlay } from './overlay.ts';
 import { Panel } from './panel.ts';
-import { startTimingCheck } from './timingcheck.ts';
 
 const overlay = new Overlay();
 let panel: Panel | undefined;
 let tracks: Track[] = [];
-/** Cues of every track read for the current title (timing check). */
-const readCues = new Set<Cue[]>();
-/** The fullest non-forced track read so far: the timing reference for loaded files. */
-let reference: { track: Track; cues: Cue[] } | undefined;
+/** The non-forced track Prime fetched to show: the timing reference for loaded files. */
+let shownTrack: Track | undefined;
 const pending = new Map<number, (m: Extract<HookMessage, { type: 'fetched' }>) => void>();
 let nextId = 1;
 
@@ -40,19 +37,20 @@ function fetchViaPage(url: string): Promise<string> {
 }
 
 const isForced = (t: Track) => /forced/i.test(t.kind);
-const firstFullTrack = () => tracks.find((t) => !isForced(t));
+const referenceTrack = () => shownTrack ?? tracks.find((t) => !isForced(t));
+const path = (url: string) => url.split('?')[0];
 
 /** Fetch + parse once per track URL; cleared when a new track list arrives. */
 const fetched = new Map<string, Promise<Cue[]>>();
 
+function cuesOf(t: Track): Promise<Cue[]> {
+  if (!fetched.has(t.url)) fetched.set(t.url, fetchViaPage(t.url).then(parse));
+  return fetched.get(t.url)!;
+}
+
 async function readTrack(t: Track) {
   try {
-    if (!fetched.has(t.url)) fetched.set(t.url, fetchViaPage(t.url).then(parse));
-    const cues = await fetched.get(t.url)!;
-    if (!tracks.includes(t)) return; // a newer title arrived meanwhile
-    readCues.add(cues);
-    if (!isForced(t) && cues.length > (reference?.cues.length ?? 0)) reference = { track: t, cues };
-    log(`Track ${t.name} (${t.language}, ${t.kind}, ${t.format}): ${summary(cues)}`);
+    log(`Track ${t.name} (${t.language}, ${t.kind}, ${t.format}): ${summary(await cuesOf(t))}`);
   } catch (e) {
     log(`Track ${t.name} (${t.language}): failed: ${e}`);
   }
@@ -72,22 +70,22 @@ async function loadFile(f: File) {
   try {
     const cues = parse(await f.text());
     log(`File ${f.name}: ${summary(cues)}`);
-    const firstFull = firstFullTrack();
-    if (!reference && firstFull) await readTrack(firstFull);
-    if (!reference) {
+    const track = referenceTrack();
+    const ref = track && (await cuesOf(track));
+    if (!track || !ref || !tracks.includes(track)) {
       log('No Prime track to sync against; showing the file as is.');
       overlay.setCues(cues);
       return;
     }
     const t0 = performance.now();
-    const r = syncToReference(reference.cues, cues);
+    const r = syncToReference(ref, cues);
     const ms = Math.round(performance.now() - t0);
     if (r.rating === 'poor') {
-      log(`Synced to ${reference.track.name} in ${ms} ms: poor fit, likely another film or cut. Showing the file as is.`);
+      log(`Synced to ${track.name} in ${ms} ms: poor fit, likely another film or cut. Showing the file as is.`);
       overlay.setCues(cues);
       return;
     }
-    log(`Synced to ${reference.track.name} in ${ms} ms: ${r.rating} (${describe(r.pieces)}). Showing on video.`);
+    log(`Synced to ${track.name} in ${ms} ms: ${r.rating} (${describe(r.pieces)}). Showing on video.`);
     overlay.setCues(r.cues);
   } catch (e) {
     log(`File ${f.name}: failed: ${e}`);
@@ -103,19 +101,21 @@ window.addEventListener('message', (e: MessageEvent<HookMessage>) => {
   } else if (m.type === 'tracks') {
     // A new list means a new title (or a replay): start over.
     tracks = m.tracks;
-    readCues.clear();
     fetched.clear();
-    reference = undefined;
-    log(`Found ${tracks.length} subtitle tracks in ${m.endpoint.split('?')[0]}: ${tracks.map((t) => t.language).join(', ')}`);
+    shownTrack = undefined;
+    log(`Found ${tracks.length} subtitle tracks in ${path(m.endpoint)}: ${tracks.map((t) => t.language).join(', ')}`);
     panel?.setTracks(tracks);
-    const firstFull = firstFullTrack();
-    if (firstFull) readTrack(firstFull);
+  } else if (m.type === 'track-used') {
+    const t = tracks.find((x) => path(x.url) === path(m.url));
+    if (t && !isForced(t) && t !== shownTrack) {
+      shownTrack = t;
+      log(`Prime is showing ${t.name}; files sync to it.`);
+      readTrack(t);
+    }
   } else {
-    log(`Playback resources without subtitle tracks (${m.endpoint.split('?')[0]}); top-level keys: ${m.keys.join(', ')}`);
+    log(`Playback resources without subtitle tracks (${path(m.endpoint)}); top-level keys: ${m.keys.join(', ')}`);
   }
 });
-
-startTimingCheck(() => [...readCues].flat(), log);
 
 chrome.runtime.onMessage.addListener((msg) => {
   if (msg !== 'toggle-panel' || window !== window.top) return;

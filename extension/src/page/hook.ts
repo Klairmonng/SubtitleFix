@@ -1,11 +1,15 @@
 // Runs in the page's own JS world at document_start, before the player loads.
 // Watches the player's playback-resources responses for the subtitle track list,
+// notes which listed track the player fetches (the one it shows),
 // and fetches a track on request with the page's own fetch (same CORS as the player).
 import type { ContentMessage, HookMessage, Track } from './messages.ts';
 
 const RESOURCES = /playbackresources/i;
 const SUBTITLE_FILE = /\.(dfxp|ttml2?|xml|vtt|srt)(\?|$)/i;
 const origFetch = window.fetch.bind(window);
+/** Listed track URLs without query string. */
+const trackPaths = new Set<string>();
+const path = (url: string) => url.split('?')[0];
 
 function post(msg: HookMessage) {
   window.postMessage(msg, location.origin);
@@ -42,6 +46,7 @@ function inspect(endpoint: string, body: unknown) {
   }
   const tracks = new Map<string, Track>();
   findTracks(body, '', tracks);
+  for (const url of tracks.keys()) trackPaths.add(path(url));
   if (tracks.size) post({ source: 'subfix-hook', type: 'tracks', tracks: [...tracks.values()], endpoint });
   else post({ source: 'subfix-hook', type: 'resources-without-tracks', endpoint, keys: Object.keys(body ?? {}) });
 }
@@ -50,6 +55,7 @@ window.fetch = async function (input: RequestInfo | URL, init?: RequestInit) {
   const res = await origFetch(input, init);
   const url = input instanceof Request ? input.url : String(input);
   if (RESOURCES.test(url)) res.clone().text().then((t) => inspect(url, t), () => {});
+  else if (trackPaths.has(path(url))) post({ source: 'subfix-hook', type: 'track-used', url });
   return res;
 };
 
@@ -62,6 +68,8 @@ XMLHttpRequest.prototype.open = function (this: XMLHttpRequest, method: string, 
       if (t === '' || t === 'text') inspect(u, this.responseText);
       else if (t === 'json') inspect(u, this.response);
     });
+  } else if (trackPaths.has(path(u))) {
+    post({ source: 'subfix-hook', type: 'track-used', url: u });
   }
   return (origOpen as (...a: unknown[]) => void).call(this, method, url, ...rest);
 } as typeof XMLHttpRequest.prototype.open;

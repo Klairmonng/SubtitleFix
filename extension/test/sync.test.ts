@@ -214,6 +214,31 @@ for (const seed of SEEDS) {
   });
 }
 
+/** Shift each 1000 s stretch of the candidate by its own constant within ±amp, as one subtitler's timing habits drift over a film. */
+function wander(v: Variant, seed: number, amp: number): Variant {
+  const rng = new Rng(seed).fork('wander');
+  const shifts = new Map<number, number>();
+  const at = (t: number) => {
+    const k = Math.floor(t / 1000);
+    if (!shifts.has(k)) shifts.set(k, rng.range(-amp, amp));
+    return shifts.get(k)!;
+  };
+  const candidate = v.candidate.map((c) => ({ ...c, start: c.start + at(c.start), end: c.end + at(c.start) }));
+  return { ...v, label: `${v.label}, stretches wander ±${amp}s`, candidate };
+}
+
+// Real case (Fall, 2022, Prime): a French reference and an English file at 25/24 came back as 6 pieces whose offsets
+// differed by 0.1-0.3 s. That is subtitler jitter, not cuts: it must stay one piece.
+for (const seed of [1, 2, 3, 4]) {
+  test(`other-language candidate with jittery, wandering timing and no cuts is one piece, seed ${seed}`, (t) => {
+    const f = film(seed);
+    const other: Lang = f.lang === 'en' ? 'nl' : 'en';
+    const spec = { translate: { lang: other, startSpread: 0.1 }, jitter: 0.12, ratio: fpsRatio('25', '24'), offset: -6.3, lang: other };
+    const res = check(t, wander(makeVariant(f.cues, spec, seed, 'jittery other language'), seed, 0.15), 0.9);
+    assert.equal(res.pieces.length, 1, `expected one piece, got ${JSON.stringify(res.pieces)}`);
+  });
+}
+
 for (const seed of [31, 32, 33]) {
   test(`other-language candidate that is also another cut at another frame rate, seed ${seed}`, (t) => {
     const f = film(seed);

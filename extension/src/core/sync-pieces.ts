@@ -8,6 +8,8 @@ const BLOCK = 8;
 const SPLIT_PENALTY = 6 * PULSE;
 /** Peak over the best other peak a piece needs; chance pieces stay near 1. */
 const MIN_STRENGTH = 1.3;
+/** Neighbours whose offsets differ by less are one piece: subtitler jitter, not a cut. */
+const MIN_CUT = 0.5;
 
 /** Cues from index `first` up to the next run's `first` get `offset`. */
 export interface Run {
@@ -29,13 +31,31 @@ interface Grid {
  */
 export function findCuts(xs: Float64Array, ref: Spans, centers: number[], duration: number): Run[] | null {
   const g = grid(centers);
-  let runs = segment(xs, ref, g);
+  let runs = joinClose(xs, ref, segment(xs, ref, g));
   if (runs.length < 2 || !plausible(runs, g, duration)) return null;
   refineBoundaries(xs, ref, runs);
   runs = mergeWeak(xs, ref, runs, g);
-  if (runs.length < 2) return null;
   for (let j = 0; j < runs.length; j++) runs[j].offset = refineOffset(pulses(piece(xs, runs, j)), ref, runs[j].offset, 0.3);
+  runs = joinClose(xs, ref, runs);
+  if (runs.length < 2) return null;
   refineBoundaries(xs, ref, runs);
+  return runs;
+}
+
+/** Join neighbours whose offsets differ by less than MIN_CUT; the joined piece gets its own best offset. */
+function joinClose(xs: Float64Array, ref: Spans, runs: Run[]): Run[] {
+  for (let j = 1; j < runs.length; ) {
+    if (Math.abs(runs[j].offset - runs[j - 1].offset) >= MIN_CUT) {
+      j++;
+      continue;
+    }
+    const a = piece(xs, runs, j - 1).length;
+    const b = piece(xs, runs, j).length;
+    const guess = (runs[j - 1].offset * a + runs[j].offset * b) / (a + b);
+    runs.splice(j, 1);
+    runs[j - 1].offset = refineOffset(pulses(piece(xs, runs, j - 1)), ref, guess, 0.3);
+    j = Math.max(1, j - 1); // the new offset may now be close to the piece before
+  }
   return runs;
 }
 
@@ -165,8 +185,7 @@ function mergeWeak(xs: Float64Array, ref: Spans, runs: Run[], g: Grid): Run[] {
     const into = weakest === 0 ? 1 : weakest === last ? last - 1 : size(weakest - 1) >= size(weakest + 1) ? weakest - 1 : weakest + 1;
     if (into > weakest) runs[into].first = runs[weakest].first;
     runs.splice(weakest, 1);
-    // neighbours that now share an offset become one piece
-    runs = runs.filter((r, j) => j === 0 || Math.abs(r.offset - runs[j - 1].offset) > 0.06);
+    runs = joinClose(xs, ref, runs);
     refineBoundaries(xs, ref, runs);
   }
   return runs;

@@ -36,8 +36,8 @@ const RATIOS = [1, ...FPS.flatMap((a) => FPS.filter((b) => b !== a).map((b) => a
 const RATIOS_MAX = Math.max(...RATIOS);
 /** Cuts are only looked for once one shift shows it's the right film at all. */
 const MIN_Z_FOR_CUTS = 8;
-/** Each extra piece has to earn its place. */
-const PIECE_COST = 0.3;
+/** Matched lines each extra piece has to win over one shift. */
+const PIECE_GAIN = 10;
 /** Lines per stretch that votes for a shift beyond MAX_OFFSET (a longer cut). */
 const STRETCH = 40;
 
@@ -63,14 +63,15 @@ export function syncToReference(reference: Cue[], candidate: Cue[]): SyncResult 
     if (rank(wide.fit) > rank(single.fit)) single = wide;
   }
   const { ratio, xs } = single;
-  const options: Option[] = [single];
+  let best: Option = single;
   if (cand.length >= 30 && single.fit.z >= MIN_Z_FOR_CUTS) {
     const centers = farShifts(xs, refStarts, reach, single.runs[0].offset);
     const runs = findCuts(xs, ref, centers, refStarts[refStarts.length - 1] - refStarts[0]);
-    if (runs) options.push(option(xs, ref, runs));
+    const split = runs && option(xs, ref, runs);
+    // a split has to beat one shift clearly, not just by following noise
+    const gain = split ? split.fit.lines - single.fit.lines : 0;
+    if (split && rank(split.fit) > rank(single.fit) && gain >= PIECE_GAIN * (split.runs.length - 1)) best = split;
   }
-  const worth = (o: Option) => rank(o.fit) - PIECE_COST * (o.runs.length - 1);
-  const best = options.reduce((a, b) => (worth(b) > worth(a) ? b : a));
 
   const pieces = best.runs.map((r, j): Piece => {
     if (j === 0) return { from: 0, ratio, offset: r.offset };

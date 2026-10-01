@@ -2,11 +2,10 @@ import { type Cue, cueAt } from '../core/cues.ts';
 import { createHost, keepMounted } from './mount.ts';
 
 // Prime's own caption layer.
-export const NATIVE_CAPTIONS = '.atvwebplayersdk-captions-overlay';
-const HIDE_NATIVE = `${NATIVE_CAPTIONS} { display: none !important; }`;
+const HIDE_NATIVE = '.atvwebplayersdk-captions-overlay { display: none !important; }';
 
 /** The biggest video on the page that has media loaded. */
-export function mainVideo(): HTMLVideoElement | undefined {
+function mainVideo(): HTMLVideoElement | undefined {
   let best: HTMLVideoElement | undefined;
   let bestArea = 0;
   for (const v of document.querySelectorAll('video')) {
