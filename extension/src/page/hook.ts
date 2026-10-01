@@ -23,6 +23,7 @@ function report(found: Sniffed, endpoint: string) {
     for (const t of found.tracks) trackPaths.add(path(t.url));
     post({ source: 'subfix-hook', type: 'tracks', tracks: found.tracks, endpoint });
   }
+  if (found.used) post({ source: 'subfix-hook', type: 'track-used', url: found.used });
 }
 
 function inspect(endpoint: string, body: string) {

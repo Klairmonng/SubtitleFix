@@ -339,7 +339,7 @@ window.addEventListener('message', (e: MessageEvent<HookMessage>) => {
     log(`Found ${tracks.length} subtitle tracks in ${path(m.endpoint)}: ${tracks.map((t) => t.language).join(', ')}`);
     if (!first) newTitle();
   } else if (m.type === 'track-used') {
-    const t = tracks.find((x) => path(x.url) === path(m.url));
+    const t = tracks.find((x) => x.url === m.url) ?? tracks.find((x) => path(x.url) === path(m.url));
     if (t && !isForced(t) && t !== shownTrack) {
       shownTrack = t;
       log(`${site.name} is showing ${t.name}; files sync to it.`);

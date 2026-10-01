@@ -14,6 +14,8 @@ export interface Sniffed {
   tracks?: Track[];
   /** What is playing. */
   title?: TitleGuess;
+  /** URL of the listed track the player is showing, when the default (the player fetches a listed track's URL path) can't tell. */
+  used?: string;
   /** Logged to the console as `[SubFix] <note>`, to tune the adapter on the real site. */
   note?: string;
 }
