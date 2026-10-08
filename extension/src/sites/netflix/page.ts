@@ -12,7 +12,7 @@
 // We don't add a subtitle profile to the manifest request (Subadub adds WebVTT by wrapping JSON.stringify):
 // Netflix in desktop browsers already lists TTML text profiles (dfxp-ls-sdh, imsc1.1), which parseSubtitles reads.
 // Assumed: some languages (e.g. CJK) are image-only there; they are skipped, and another track is the reference.
-import { parseTitle, toYear } from '../../core/title.ts';
+import { episodeCode, parseTitle, seriesGuess, toYear } from '../../core/title.ts';
 import type { Track } from '../../page/messages.ts';
 import type { Sniffed, Sniffer, TitleGuess } from '../types.ts';
 
@@ -161,33 +161,51 @@ export interface Metadata {
   id: string;
   /** The video's ids: the film, or the show, its current episode and every episode listed. */
   ids: string[];
+  /** What plays: the film, or the show at its current episode. */
   guess: TitleGuess;
+  /** A show's episodes by id: season and episode number. */
+  episodes: Map<string, { season: unknown; number: unknown }>;
   note: string;
 }
 
-/** Assumed metadata shape: `{video: {id, title, type: 'movie' | 'show', year, currentEpisode, seasons: [{episodes: [{id, episodeId}]}]}}`. */
+/** The title for movie `id`: for a show, at that episode. */
+export const titleFor = (meta: Metadata, id: string): TitleGuess => {
+  const episode = meta.episodes.get(id);
+  return episode ? seriesGuess(meta.guess.title, episode.season, episode.number) : meta.guess;
+};
+
+/**
+ * Assumed metadata shape: `{video: {id, title, type: 'movie' | 'show', year, currentEpisode,
+ * seasons: [{seq, episodes: [{id, episodeId, seq}]}]}}`.
+ */
 export function readMetadata(json: unknown): Metadata | undefined {
   const video = isObject(json) ? json.video : undefined;
   if (!isObject(video) || typeof video.title !== 'string') return undefined;
   const parsed = parseTitle(video.title);
   if (!parsed) return undefined;
   const show = /show|series/i.test(String(video.type));
-  const episodes = list(video.seasons).flatMap((s) => list(s.episodes));
-  const ids = [video.id, video.currentEpisode, ...episodes.flatMap((e) => [e.id, e.episodeId])]
-    .filter((v) => typeof v === 'string' || typeof v === 'number')
-    .map(String);
+  const isId = (v: unknown) => typeof v === 'string' || typeof v === 'number';
+  const numbers = new Map<string, { season: unknown; number: unknown }>();
+  for (const s of list(video.seasons)) for (const e of list(s.episodes)) for (const id of [e.id, e.episodeId].filter(isId)) numbers.set(String(id), { season: s.seq, number: e.seq });
+  const ids = [video.id, video.currentEpisode, ...numbers.keys()].filter(isId).map(String);
   const year = parsed.year ?? toYear(video.year ?? video.releaseYear);
-  const guess: TitleGuess = show ? { title: parsed.title, episode: true } : year === undefined ? { title: parsed.title } : { title: parsed.title, year };
-  const extra = show ? ` currentEpisode=${video.currentEpisode} episodes=${episodes.length}` : '';
+  const current = numbers.get(String(video.currentEpisode));
+  const guess: TitleGuess =
+    show ? seriesGuess(parsed.title, current?.season, current?.number)
+    : year === undefined ? { title: parsed.title }
+    : { title: parsed.title, year };
+  const extra = show ? ` currentEpisode=${video.currentEpisode} episodes=${numbers.size}` : '';
   return {
     id: String(video.id),
     ids: [...new Set(ids)],
     guess,
+    episodes: numbers,
     note: `Netflix metadata: id=${video.id} type=${video.type} title=${video.title} year=${video.year ?? video.releaseYear}${extra}`,
   };
 }
 
-const titleText = (g: TitleGuess) => `${g.title}${g.year ? ` (${g.year})` : ''}${g.episode ? ', series' : ''}`;
+const titleText = (g: TitleGuess) =>
+  `${g.title}${g.year ? ` (${g.year})` : ''}${g.episode ? `, series${g.season && g.number ? ` ${episodeCode(g.season, g.number)}` : ''}` : ''}`;
 
 /** One console line per track list. */
 function describe(l: Listing, meta: Metadata | undefined, api: boolean | undefined): string {
@@ -195,7 +213,7 @@ function describe(l: Listing, meta: Metadata | undefined, api: boolean | undefin
   return [
     `Netflix manifest ${l.movieId}: ${tracks.length} text tracks: ${tracks.join(', ')}`,
     l.skipped.length ? `skipped: ${l.skipped.join(', ')}` : '',
-    `title: ${meta ? titleText(meta.guess) : 'no metadata for it yet'}`,
+    `title: ${meta ? titleText(titleFor(meta, l.movieId)) : 'no metadata for it yet'}`,
     `player API: ${api ? 'yes' : 'not yet'}`,
   ].filter(Boolean).join('; ');
 }
@@ -259,7 +277,7 @@ export function createSniffer() {
     const notes: string[] = [];
     if (meta && id !== titled) {
       titled = id;
-      out.title = meta.guess;
+      out.title = titleFor(meta, id);
     }
     if (l?.entries.size && id !== current) {
       // Reported once per movie: main.ts takes a different list for a new title.
@@ -306,7 +324,7 @@ export function createSniffer() {
       // Metadata of another title (what plays next, or a title on the browse page) waits until that title plays.
       if (playingId === undefined || !meta.ids.includes(playingId)) return note ? { note } : undefined;
       titled = playingId;
-      return { title: meta.guess, note };
+      return { title: titleFor(meta, playingId), note };
     },
     async load(track, fetchText) {
       const entry = [...listings.values()].map((l) => l.entries.get(track.url)).find((e) => e !== undefined);

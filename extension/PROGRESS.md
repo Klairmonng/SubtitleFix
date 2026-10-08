@@ -2,7 +2,7 @@
 
 ## Status
 
-Version 0.2.1. `package.json` holds it (bump with `npm version patch` or `npm version minor --no-git-tag-version`); the build copies it into the manifest.
+Version 0.3.0. `package.json` holds it (bump with `npm version patch` or `npm version minor --no-git-tag-version`); the build copies it into the manifest.
 
 | Phase | State |
 |---|---|
@@ -12,6 +12,7 @@ Version 0.2.1. `package.json` holds it (bump with `npm version patch` or `npm ve
 | Settings: any language + subtitle look | Done: merged as 0.2.0 |
 | 4. Audio path | Paused: more sites first |
 | 5. More sites | Netflix, Disney+, YouTube and any other video built (0.2.1), waiting for your test |
+| 6. Series episodes | Built (0.3.0), waiting for your test |
 
 ## Phase 1: Prime proof
 
@@ -52,7 +53,7 @@ Known limits:
 ## Phase 3: movie detection + subtitle search
 
 What it does:
-- `src/content/prime.ts` + `src/core/title.ts`: guesses title and year from Prime's catalog metadata (seen by the page hook), the player title, the detail page or the tab title. Logs `[SubFix] Prime catalog: …` once per title so we can tune it. Episodes are detected and stopped ("not supported yet").
+- `src/content/prime.ts` + `src/core/title.ts`: guesses title and year from Prime's catalog metadata (seen by the page hook), the player title, the detail page or the tab title. Logs `[SubFix] Prime catalog: …` once per title so we can tune it. Episodes: see Phase 6.
 - `src/content/card.ts`: the toolbar icon opens a card: "Is this Fall (2022)?" Yes / No (type title + year), status lines, × close (also cancels a running search), *Turn off subtitles* (Prime's own come back), *Load file…*, *Settings*.
 - `src/background/opensubtitles.ts`: OpenSubtitles REST v1 search (2 pages max, year in query, machine/AI translations excluded), download (`sub_format: srt`, quota detection, expired login → one anonymous retry), login (password not stored). Searches cached 7 days, downloaded files forever (a cached file never spends quota).
 - `src/core/rank.ts`: metadata ranking before any download: other films dropped when the title matches, year match, language order, AMZN > WEB-DL/WEBRip/NF/DSNP release tags, trusted, downloads; hearing-impaired only as a tie-break.
@@ -98,6 +99,28 @@ Results:
 - `web-ext lint`: 0 errors.
 - Not run here: the real sites, Firefox. The adapters follow the sites' known shapes, checked against mocks only.
 
+## Phase 6: series episodes
+
+What it does:
+- `src/core/title.ts`: `episodeNumbers` reads an episode label: `S01E02`, `S1 E3`, `1x02`, `Season 1, Episode 2`, Disney+'s `S1:E3` / `T1:E3`. `parseTitle` turns "Show S01E02 Name" into the series, season and episode (no year, no episode name), so tab, page and YouTube titles work on any site.
+- Sites: Prime from the catalog's `episodeNumber` / `seasonNumber` (on the episode or its season entry); Netflix from the metadata's `seasons[].seq` / `episodes[].seq` for the episode playing (also the next one), else the player's "S1:E1" label; Disney+ from DmcVideo's `seasonSequenceNumber` / `episodeSequenceNumber`, playerExperience's `seasonNumber` / `episodeNumber` or its "S1:E3" subtitle. All assumed shapes; the console lines now show the episode (`… , episode S01E03`).
+- Card: "Is this The Boys S01E03?"; when the season or episode isn't known, "Which episode is this?" with Season and Ep. fields (also in the film form, so a wrong guess can be corrected either way).
+- Search: `type=episode` with `season_number` and `episode_number`, the series title as query, no year; cached per episode. Ranking matches the series (`parent_title`) and drops results for other episodes. The chosen file and misfits are remembered per episode.
+
+Results:
+- `npm test`: 287 pass (new: episode labels and titles, Prime catalog numbers, Netflix and Disney+ numbers, episode ranking, episode search params and cache).
+- `npm run test:e2e`: 38/38 (episode tests now search: Prime asks for season and episode, Netflix and Disney+ confirm "S02E05" / "S01E01" and sync in time).
+- Not run here: real sites, real OpenSubtitles.
+
+## Test series episodes
+
+Build and reload as above. On Prime, Netflix and Disney+, play an episode and open the card.
+
+1. The card should ask "Is this <Show> S01E03?" with the right numbers. Yes: lines in time.
+2. If it asks "Which episode is this?", type the season and episode and press Search.
+
+Report back, per site: the card's question, and the console line naming the title (Prime: `Prime catalog: …`; Netflix: `Netflix metadata …`; Disney+: `Disney+ title: …`).
+
 ## Test on Prime
 
 Build: in `extension/`, `npm install`, `npm run build`, then reload SubFix (`chrome://extensions` → reload, or `about:debugging` → Reload).
@@ -119,7 +142,6 @@ Build and reload as above. On Netflix, Disney+ and YouTube the card opens from t
 Report back, per site: browser and version, the card's text, and the `[SubFix]` console lines (Netflix: `Netflix metadata …`; Disney+: `Disney+ … subtitle renditions …` and the segment line with the first cue's time; YouTube: the track list line; other sites: `Page text tracks …`, `Subtitle file …` or `HLS subtitles in …`).
 
 ## Open work
-- Series episodes: detection stops them; search is movie-only.
 - Remember nudges per title.
 - A player frame that needs allowing: the browser stops SubFix's background after about 30 s idle, so a click after that shows the notice once more before the browser asks.
 - Phase 4 on Firefox: `chrome.tabCapture` doesn't exist there. Prime doesn't need audio (it has its own tracks). For other sites, Firefox needs another audio source, e.g. `captureStream()` / Web Audio on the `<video>`, which only works on non-DRM video.

@@ -4,8 +4,11 @@ import type { Track } from '../page/messages.ts';
 export interface TitleGuess {
   title: string;
   year?: number;
-  /** A series episode (`title` is the series'): the search covers films only. */
+  /** A series episode (`title` is the series'). */
   episode?: boolean;
+  /** The episode's season and number, when known: an episode search needs both. */
+  season?: number;
+  number?: number;
 }
 
 /** What one network response says. */

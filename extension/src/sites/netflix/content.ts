@@ -1,5 +1,5 @@
 // Netflix, content script: the title (the tab title is just "Netflix" on /watch), and Netflix's caption layer.
-import { parseTitle } from '../../core/title.ts';
+import { episodeNumbers, parseTitle, seriesGuess } from '../../core/title.ts';
 import { cssHider } from '../hide.ts';
 import type { Site, TitleGuess } from '../types.ts';
 
@@ -7,14 +7,17 @@ const sameTitle = (a: TitleGuess, b: TitleGuess) => a.title.toLowerCase() === b.
 
 /**
  * The title in the player's top bar, shown while the controls are. Assumed markup: `[data-uia="video-title"]`
- * holding `<h4>Show</h4><span>E1</span><span>Episode</span>` for an episode, the film's title alone for a film.
+ * holding `<h4>Show</h4><span>S1:E1</span><span>Episode</span>` for an episode, the film's title alone for a film.
  */
 function playerTitle(): TitleGuess | undefined {
   const box = document.querySelector('[data-uia="video-title"]');
   if (!box) return undefined;
   const parsed = parseTitle(box.querySelector('h4')?.textContent ?? box.textContent ?? '');
   if (!parsed) return undefined;
-  return box.querySelector('span') ? { title: parsed.title, episode: true } : parsed;
+  const label = box.querySelector('span');
+  if (!label) return parsed;
+  const episode = episodeNumbers(label.textContent ?? '');
+  return seriesGuess(parsed.title, episode?.season, episode?.number);
 }
 
 export const site: Site = {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { catalogGuess, parseTitle, toYear } from '../src/core/title.ts';
+import { catalogGuess, episodeCode, episodeNumbers, parseTitle, toYear } from '../src/core/title.ts';
 
 const title = (raw: string) => parseTitle(raw)?.title;
 
@@ -109,11 +109,42 @@ test('catalog: episode gives the series title without a year, flagged', () => {
     { title: 'Season 1', type: 'SEASON', entityType: 'TV Season' },
     { title: 'The Boys', type: 'SHOW', entityType: 'TV Show' },
   ];
-  assert.deepEqual(catalogGuess(entries), { title: 'The Boys', episode: true });
+  assert.deepEqual(catalogGuess(entries), { title: 'The Boys', episode: true, season: 1, number: 1 });
+});
+
+test('catalog: the season number may sit on the season entry', () => {
+  const entries = [{ title: 'Pilot', type: 'EPISODE', episodeNumber: 4 }, { title: 'Season 2', type: 'SEASON', seasonNumber: 2 }, { title: 'The Boys', type: 'SHOW' }];
+  assert.deepEqual(catalogGuess(entries), { title: 'The Boys', episode: true, season: 2, number: 4 });
 });
 
 test('catalog: episode without a series entry, no title, or nothing', () => {
   assert.deepEqual(catalogGuess([{ title: 'Pilot', type: 'EPISODE' }, { title: 'Season 1', type: 'SEASON' }]), { title: 'Pilot', episode: true });
   assert.equal(catalogGuess([{ title: 'Prime Video', type: 'MOVIE' }]), undefined);
   assert.equal(catalogGuess([]), undefined);
+});
+
+test('episode labels: S01E02, S1:E3, T1:E3, 1x02, Season 1 Episode 2', () => {
+  assert.deepEqual(episodeNumbers('S01E02'), { season: 1, number: 2 });
+  assert.deepEqual(episodeNumbers('s1 e3'), { season: 1, number: 3 });
+  assert.deepEqual(episodeNumbers('S1:E3 Reckoning'), { season: 1, number: 3 });
+  assert.deepEqual(episodeNumbers('T2:E1 Ouroboros'), { season: 2, number: 1 });
+  assert.deepEqual(episodeNumbers('Show 3x07 Name'), { season: 3, number: 7 });
+  assert.deepEqual(episodeNumbers('Season 1, Episode 12'), { season: 1, number: 12 });
+  assert.deepEqual(episodeNumbers('Breaking.Bad.S05E14.720p'), { season: 5, number: 14 });
+  for (const film of ['Fall', 'Blade Runner 2049', 'Se7en', 'X2: X-Men United', 'E1', 'Mission: Impossible', 'A 4x4 adventure']) {
+    assert.equal(episodeNumbers(film), undefined, film);
+  }
+  assert.equal(episodeCode(1, 3), 'S01E03');
+  assert.equal(episodeCode(12, 104), 'S12E104');
+});
+
+test('titles with an episode label give the series, season and episode, no year or episode name', () => {
+  assert.deepEqual(parseTitle('Breaking Bad S01E02 Cat’s in the Bag'), { title: 'Breaking Bad', episode: true, season: 1, number: 2 });
+  assert.deepEqual(parseTitle('The Office - 2x05 - Halloween | Netflix'), { title: 'The Office', episode: true, season: 2, number: 5 });
+  assert.deepEqual(parseTitle('Dark (2017) Season 1 Episode 3'), { title: 'Dark', episode: true, season: 1, number: 3 });
+  assert.deepEqual(parseTitle('Andor: S1:E3'), { title: 'Andor', episode: true, season: 1, number: 3 });
+  // Nothing before the label: not a title.
+  assert.equal(parseTitle('S01E02'), undefined);
+  // Films stay films.
+  assert.deepEqual(parseTitle('Fall (2022)'), { title: 'Fall', year: 2022 });
 });

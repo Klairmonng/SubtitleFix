@@ -41,7 +41,7 @@ const film = { version: '2.1', video: { id: 81000001, title: 'Fall', type: 'movi
 const show = {
   video: {
     id: 80057281, title: 'Stranger Things', type: 'show', currentEpisode: 80077209,
-    seasons: [{ year: 2016, episodes: [{ id: 80077209, episodeId: 80077209, title: 'Chapter One' }, { id: 80077210, title: 'Chapter Two' }] }],
+    seasons: [{ seq: 1, year: 2016, episodes: [{ id: 80077209, episodeId: 80077209, seq: 1, title: 'Chapter One' }, { id: 80077210, seq: 2, title: 'Chapter Two' }] }],
   },
 };
 const METADATA = 'https://www.netflix.com/nq/website/memberapi/release/metadata?movieid=81000001&imageFormat=webp';
@@ -173,7 +173,7 @@ test('a change of the track the player API names is reported, once', () => {
 test('metadata: a film’s title and year; a show’s title as a series episode, with its episodes’ ids', () => {
   assert.deepEqual(readMetadata(film)?.guess, { title: 'Fall', year: 2022 });
   const m = readMetadata(show)!;
-  assert.deepEqual(m.guess, { title: 'Stranger Things', episode: true });
+  assert.deepEqual(m.guess, { title: 'Stranger Things', episode: true, season: 1, number: 1 });
   assert.deepEqual(m.ids, ['80057281', '80077209', '80077210']);
   assert.equal(readMetadata({ video: { id: 1 } }), undefined);
   assert.equal(readMetadata({ videos: {} }), undefined);
@@ -208,7 +208,7 @@ test('an episode’s tracks come with its show’s title', () => {
   const s = createSniffer();
   s.read(METADATA, JSON.stringify(show));
   s.parsed(manifest(80077210));
-  assert.deepEqual(s.check({ movieId: '80077210' })?.title, { title: 'Stranger Things', episode: true });
+  assert.deepEqual(s.check({ movieId: '80077210' })?.title, { title: 'Stranger Things', episode: true, season: 1, number: 2 });
 });
 
 test('console notes: one line per track list and per title', () => {

@@ -30,10 +30,12 @@ export interface Deps {
 // JSON bodies from the API.
 type Body = Record<string, any>;
 
-/** Movie search by title (+ year), ranked on metadata only; nothing is downloaded. Cached 7 days. */
+/** Movie search by title (+ year), or episode search by series title, season and episode; ranked on metadata only, nothing is downloaded. Cached 7 days. */
 export async function search(wanted: Wanted, deps: Deps): Promise<SearchResponse> {
   try {
-    const key = `os-search:${wanted.title.trim()}|${wanted.year ?? ''}|${wanted.languages.join(',')}`.toLowerCase();
+    const episode = wanted.season !== undefined && wanted.number !== undefined;
+    const which = episode ? `s${wanted.season}e${wanted.number}` : (wanted.year ?? '');
+    const key = `os-search:${wanted.title.trim()}|${which}|${wanted.languages.join(',')}`.toLowerCase();
     const cached = await cacheGet<Candidate[]>(deps, key, SEARCH_MAX_AGE_MS);
     if (cached) return { ok: true, candidates: cached };
 
@@ -44,11 +46,13 @@ export async function search(wanted: Wanted, deps: Deps): Promise<SearchResponse
       const params = new URLSearchParams(
         [
           ['ai_translated', 'exclude'],
+          ['episode_number', episode ? String(wanted.number) : ''],
           ['languages', wanted.languages.map((l) => l.toLowerCase()).sort().join(',')],
           ['page', String(page)],
           ['query', wanted.title.trim().toLowerCase()],
-          ['type', 'movie'],
-          ['year', wanted.year ? String(wanted.year) : ''],
+          ['season_number', episode ? String(wanted.season) : ''],
+          ['type', episode ? 'episode' : 'movie'],
+          ['year', wanted.year && !episode ? String(wanted.year) : ''],
         ].filter(([, value]) => value),
       );
       const { status, data } = await api(deps, settings, `/subtitles?${params}`);

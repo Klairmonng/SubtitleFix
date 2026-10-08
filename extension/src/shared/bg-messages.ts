@@ -12,7 +12,8 @@ export interface Candidate {
 }
 
 export type BgRequest =
-  | { type: 'search'; title: string; year?: number; languages: string[] }
+  /** With `season` and `number`: that episode of series `title`. */
+  | { type: 'search'; title: string; year?: number; season?: number; number?: number; languages: string[] }
   | { type: 'download'; fileId: number }
   | { type: 'login'; username: string; password: string }
   /** Content scripts can't open the options page themselves. No response. */

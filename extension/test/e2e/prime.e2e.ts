@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { Page } from 'playwright';
 import {
   FILES, REF, VIDEO, attr, background, card, cardShows, click, confirm, ctx, dom, extensionId, launch, lineBottom, logs, openPage,
-  osCalls, overlayLine, resetStorage, seek, setMock, srt, starts, toastText, toggle, type, until,
+  osCalls, osQueries, overlayLine, resetStorage, seek, setMock, srt, starts, toastText, toggle, type, until,
 } from './helpers.ts';
 
 const PRIME = 'https://www.primevideo.com';
@@ -197,12 +197,18 @@ test('Load file…: a local file is synced to Prime’s track', async () => {
   await until(async () => (await overlayLine(page)) === 'Line 101', 'line 101 on the video');
 });
 
-test('episode: no search, the card says episodes are not supported yet', async () => {
+test('episode without its numbers: the form asks for season and episode, then that episode is searched', async () => {
   await resetStorage();
   const page = await openPrime('episode');
   await toggle();
-  assert.match(await cardShows(page, 'aren’t supported'), /Series episodes aren’t supported yet The Boys is a series/);
+  await cardShows(page, 'Which episode is this?');
   assert.equal(await osCalls(), '');
+  await type(page, 'season', '1');
+  await type(page, 'episode', '1');
+  await page.keyboard.press('Enter');
+  assert.match(await cardShows(page, 'In time'), /In time · excellent/);
+  assert.match((await osQueries())[0], /episode_number=1&languages=en&page=1&query=the\+boys&season_number=1&type=episode$/);
+  assert.ok(logs.some((l) => l.startsWith('[SubFix] The Boys S01E01: searching en')), logs.join('\n'));
 });
 
 test('page scripts cannot reach or press the card', async () => {

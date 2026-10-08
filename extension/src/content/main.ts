@@ -156,7 +156,10 @@ async function send<R>(req: BgRequest): Promise<R> {
 }
 
 const failed = (e: unknown) => ({ ok: false as const, error: String(e) });
-const memoryKey = (g: TitleGuess) => `title:${g.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')}|${g.year ?? ''}`;
+const memoryKey = (g: TitleGuess) =>
+  `title:${g.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')}|${g.episode ? `s${g.season}e${g.number}` : (g.year ?? '')}`;
+/** An episode needs its season and number to be searched. */
+const searchable = (g: TitleGuess) => !g.episode || (g.season !== undefined && g.number !== undefined);
 
 /** Search, try files and show the first that fits (see chooseFile), reporting progress on the card. `only`: this language instead of the user's. */
 async function findSubtitles(guess: TitleGuess, only?: string) {
@@ -168,8 +171,7 @@ async function findSubtitles(guess: TitleGuess, only?: string) {
     const settings = await loadSettings();
     if (stale()) return;
     if (!settings.apiKey) return card.show(NO_KEY);
-    const playing = guess.episode ? guess : guessTitle();
-    if (playing?.episode) return card.show(episodeView(playing));
+    if (!searchable(guess)) return card.show({ kind: 'form', guess });
     const label = titleText(guess);
     const key = memoryKey(guess);
     const languages = only ? [only] : settings.languages;
@@ -180,7 +182,8 @@ async function findSubtitles(guess: TitleGuess, only?: string) {
     const outcome = await chooseFile(
       { year: guess.year, languages, duration },
       {
-        search: () => send<SearchResponse>({ type: 'search', title: guess.title, year: guess.year, languages }).catch(failed),
+        search: () =>
+          send<SearchResponse>({ type: 'search', title: guess.title, year: guess.year, season: guess.season, number: guess.number, languages }).catch(failed),
         download: (fileId) => send<DownloadResponse>({ type: 'download', fileId }).catch(failed),
         sync: ref && ((cues) => sync(ref, cues)),
         load: async () => ((await chrome.storage.local.get(key))[key] as Memory | undefined) ?? { misfits: [] },
@@ -246,11 +249,6 @@ const NO_KEY: View = {
   settings: true,
 };
 
-function episodeView(guess: TitleGuess): View {
-  const detail = `${guess.title} is a series. SubFix only finds subtitles for films so far; Load file… still works.`;
-  return { kind: 'status', tone: 'warn', text: 'Series episodes aren’t supported yet', detail };
-}
-
 /** `message`: OpenSubtitles' own words, e.g. when the limit resets. */
 function quotaView(settings: Settings, message: string): View {
   const login = settings.token ? '' : '\nWithout an account you get 5 files a day; log in with a free account in settings for 20.';
@@ -314,7 +312,7 @@ async function start() {
   const settings = await loadSettings();
   if (busy || card.on) return;
   const guess = guessTitle();
-  card.show(!settings.apiKey ? NO_KEY : guess?.episode ? episodeView(guess) : guess ? { kind: 'ask', guess } : { kind: 'form' });
+  card.show(!settings.apiKey ? NO_KEY : guess && searchable(guess) ? { kind: 'ask', guess } : { kind: 'form', guess });
 }
 
 /** Another title's tracks: drop what belongs to the last one. */

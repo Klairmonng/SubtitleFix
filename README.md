@@ -84,7 +84,7 @@ means no subtitle online matches your version of the video.
 
 The extension finds subtitles in your language on OpenSubtitles and syncs them to Prime Video's
 own subtitle timing, so they show over the video in time, and Prime's subtitles are hidden. This
-works on primevideo.com and Prime Video on Amazon sites, for films (not series episodes yet).
+works on primevideo.com and Prime Video on Amazon sites, for films and series episodes.
 
 ### Install
 

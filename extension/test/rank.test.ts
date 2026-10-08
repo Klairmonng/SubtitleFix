@@ -79,3 +79,15 @@ test('drops machine/AI translations and multi-part uploads; each file once', () 
     { fileId: 5, language: 'en', release: 'fall.srt', rank: 600 },
   ]);
 });
+
+test('episodes: matched by series title, other episodes dropped', () => {
+  const ep = (season: number, episode: number, parent = 'The Boys') => ({ feature_details: { title: 'Pilot', movie_name: `"${parent}" Pilot`, parent_title: parent, season_number: season, episode_number: episode, year: 2019 } });
+  const items = [
+    item({ ...ep(1, 1), download_count: 10 }, 1),
+    item({ ...ep(1, 2), download_count: 90_000 }, 2),
+    item({ ...ep(1, 1, 'The Boys Presents: Diabolical') }, 3),
+    item({ ...ep(1, 1), download_count: 500 }, 4),
+  ];
+  const wanted = { title: 'The Boys', season: 1, number: 1, languages: ['en'] };
+  assert.deepEqual(rankCandidates(items, wanted).map((c) => c.fileId), [4, 1]);
+});

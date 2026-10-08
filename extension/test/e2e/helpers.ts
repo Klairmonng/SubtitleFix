@@ -79,12 +79,13 @@ export async function background(): Promise<Worker> {
     ({ files, results }) => {
       const g = globalThis as any;
       if (g.os) return;
-      g.os = { calls: [], quota: false, searchDelay: 0 };
+      g.os = { calls: [], queries: [], quota: false, searchDelay: 0 };
       const json = (status: number, body: object) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
       g.fetch = async (input: string, init?: RequestInit) => {
         const url = String(input);
         if (url.includes('/subtitles?')) {
           g.os.calls.push('search');
+          g.os.queries.push(new URL(url).search);
           await new Promise((r) => setTimeout(r, g.os.searchDelay));
           const asked = new URL(url).searchParams.get('languages')!.split(',');
           const language = asked.includes('en') ? 'en' : asked[0];
@@ -115,6 +116,7 @@ export async function resetStorage(settings: object | null = { languages: ['en']
   const sw = await background();
   await sw.evaluate(async (settings) => {
     (globalThis as any).os.calls = [];
+    (globalThis as any).os.queries = [];
     (globalThis as any).os.quota = false;
     (globalThis as any).os.searchDelay = 0;
     await chrome.storage.local.clear();
@@ -123,6 +125,8 @@ export async function resetStorage(settings: object | null = { languages: ['en']
 }
 
 export const osCalls = async () => (await background()).evaluate(() => (globalThis as any).os.calls.join(', ') as string);
+/** The query strings of the searches since the last reset. */
+export const osQueries = async () => (await background()).evaluate(() => (globalThis as any).os.queries as string[]);
 export const setMock = async (change: object) => (await background()).evaluate((c) => Object.assign((globalThis as any).os, c), change);
 
 /** What the toolbar icon does. */

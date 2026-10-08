@@ -198,13 +198,14 @@ const EXPLORE_MOVIE = { data: { playerExperience: { title: 'Fall', availId: 'y' 
 
 test('titles from DmcVideo: a film with its release year; an episode by its series, no year', () => {
   assert.deepEqual(contentTitle(DMC_MOVIE), { title: 'Fall', year: 2022 });
-  assert.deepEqual(contentTitle(DMC_EPISODE), { title: 'The Mandalorian', episode: true });
+  assert.deepEqual(contentTitle(DMC_EPISODE), { title: 'The Mandalorian', episode: true, season: 1, number: 3 });
 });
 
 test('titles from playerExperience: an "S1:E3" subtitle marks an episode', () => {
-  assert.deepEqual(contentTitle(EXPLORE_EPISODE), { title: 'Andor', episode: true });
+  assert.deepEqual(contentTitle(EXPLORE_EPISODE), { title: 'Andor', episode: true, season: 1, number: 3 });
   assert.deepEqual(contentTitle(EXPLORE_MOVIE), { title: 'Fall' });
-  assert.deepEqual(contentTitle({ data: { playerExperience: { title: 'Loki', subtitle: 'T2:E1 Ouroboros' } } }), { title: 'Loki', episode: true });
+  assert.deepEqual(contentTitle({ data: { playerExperience: { title: 'Loki', subtitle: 'T2:E1 Ouroboros' } } }), { title: 'Loki', episode: true, season: 2, number: 1 });
+  assert.deepEqual(contentTitle({ data: { playerExperience: { title: 'Loki', seasonNumber: 1, episodeNumber: 6 } } }), { title: 'Loki', episode: true, season: 1, number: 6 });
   assert.equal(contentTitle({ data: { page: { visuals: { title: 'Fall' } } } }), undefined);
 });
 

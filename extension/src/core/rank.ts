@@ -10,15 +10,17 @@ export interface OsSubtitle {
     machine_translated?: boolean;
     release?: string;
     from_trusted?: boolean;
-    feature_details?: { title?: string; movie_name?: string; year?: number };
+    feature_details?: { title?: string; movie_name?: string; year?: number; parent_title?: string; season_number?: number; episode_number?: number };
     files?: { file_id: number; file_name?: string }[];
   };
 }
 
-/** What the user is watching. `languages` most wanted first. */
+/** What the user is watching. `languages` most wanted first. With `season` and `number`, an episode of series `title`. */
 export interface Wanted {
   title: string;
   year?: number;
+  season?: number;
+  number?: number;
   languages: string[];
 }
 
@@ -29,7 +31,7 @@ const STREAMING = /(?<![a-z\d])(web[-. _]?(dl|rip)|nf|dsnp)(?![a-z\d])/i;
 /**
  * Turns search results into candidates, best first, from metadata only (nothing downloaded).
  * When any result's title matches exactly, results for other films are dropped (they would waste
- * quota). Points: year matches 500; 100 per language place from the end of the list (first
+ * quota). For an episode the series title is matched, and results for other episodes are dropped. Points: year matches 500; 100 per language place from the end of the list (first
  * language highest); release tag AMZN 30, WEB-DL/WEBRip/NF/DSNP 20; trusted uploader 10; 5 per
  * tenfold downloads (log scale). So year beats language beats the rest; on a tie, not hearing
  * impaired first. Machine/AI translations and multi-part uploads (each file covers only part of
@@ -37,6 +39,7 @@ const STREAMING = /(?<![a-z\d])(web[-. _]?(dl|rip)|nf|dsnp)(?![a-z\d])/i;
  */
 export function rankCandidates(items: OsSubtitle[], wanted: Wanted): Candidate[] {
   const title = normalize(wanted.title);
+  const episode = wanted.season !== undefined && wanted.number !== undefined;
   const languages = wanted.languages.map((l) => l.toLowerCase());
   const seen = new Set<number>();
   const scored: { candidate: Candidate; titleMatch: boolean; hearingImpaired: boolean }[] = [];
@@ -46,6 +49,7 @@ export function rankCandidates(items: OsSubtitle[], wanted: Wanted): Candidate[]
     seen.add(file.file_id);
 
     const f = a.feature_details ?? {};
+    if (episode && ((f.season_number ?? wanted.season) !== wanted.season || (f.episode_number ?? wanted.number) !== wanted.number)) continue;
     const language = a.language ?? '';
     const place = languages.indexOf(language.toLowerCase());
     const release = a.release || file.file_name || '';
@@ -57,7 +61,7 @@ export function rankCandidates(items: OsSubtitle[], wanted: Wanted): Candidate[]
       5 * Math.log10((a.download_count ?? 0) + 1);
     scored.push({
       candidate: { fileId: file.file_id, language, release, rank },
-      titleMatch: [f.title, f.movie_name].some((t) => t && normalize(t) === title),
+      titleMatch: (episode ? [f.parent_title] : [f.title, f.movie_name]).some((t) => t && normalize(t) === title),
       hearingImpaired: !!a.hearing_impaired,
     });
   }
