@@ -60,14 +60,13 @@ async function captionsHidden(page: Page) {
 
 // --- Tests -----------------------------------------------------------------------------
 
-test('no API key: the card asks for one; Open settings opens the options page', async () => {
+test('no API key: free sources still search and sync without an OpenSubtitles key', async () => {
   await resetStorage(null);
+  await setMock({ free: true });
   const page = await openPrime();
-  await toggle();
-  assert.match(await cardShows(page, 'API key'), /Add your OpenSubtitles API key .* Open settings/);
-  const options = ctx.waitForEvent('page');
-  await click(page, 'Open settings');
-  assert.equal((await options).url(), `chrome-extension://${extensionId}/options.html`);
+  const shown = await confirm(page);
+  assert.match(shown, /In time · excellent Fall\.2022\.720p\.BluRay\.x264/);
+  assert.equal(await osCalls(), '');
 });
 
 test('confirm: wrong files skipped, the right one synced excellent and shown in time, also in fullscreen', async () => {

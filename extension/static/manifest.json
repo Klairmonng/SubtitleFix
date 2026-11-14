@@ -16,7 +16,9 @@
     "scripting"
   ],
   "host_permissions": [
-    "https://*.opensubtitles.com/*"
+    "https://*.opensubtitles.com/*",
+    "https://*.strem.io/*",
+    "https://api.gestdown.info/*"
   ],
   "optional_host_permissions": [
     "*://*/*"

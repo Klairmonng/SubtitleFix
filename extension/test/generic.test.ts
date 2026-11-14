@@ -155,10 +155,16 @@ test('the part of a page title that names the film', () => {
   assert.equal(filmTitle('Watch Dogs'), 'Watch Dogs');
   assert.equal(filmTitle('Free Guy (2021)'), 'Free Guy (2021)');
   assert.equal(filmTitle('Fall — Mock Movies'), 'Fall');
+  assert.equal(filmTitle('Watch Naruto Episode 1 English Subbed at Gogoanime'), 'Naruto Episode 1');
+  assert.equal(filmTitle('Watch One Piece Episode 1050 English Dubbed on HiAnime'), 'One Piece Episode 1050');
+  assert.equal(filmTitle('Watch Naruto Episode 1 at Gogoanime'), 'Naruto Episode 1');
+  assert.equal(filmTitle('Attack on Titan Ep. 5 Online Free'), 'Attack on Titan Ep. 5');
+  assert.equal(filmTitle('Night at the Museum'), 'Night at the Museum');
 });
 
 test('title guess: the first source that has one, with a year from a later source for the same film', () => {
   assert.deepEqual(bestGuess(['Fall (2022) | Mock Movies']), { title: 'Fall', year: 2022 });
+  assert.deepEqual(bestGuess(['Watch Naruto Episode 1 English Subbed at Gogoanime']), { title: 'Naruto', episode: true, season: 1, number: 1 });
   assert.deepEqual(bestGuess([undefined, 'Fall', 'Fall (2022) | Mock Movies']), { title: 'Fall', year: 2022 });
   assert.deepEqual(bestGuess(['Fall', 'Other (2020)']), { title: 'Fall' });
   assert.deepEqual(bestGuess(['Fall (2022)'], { title: 'Sniffed', year: 2001 }), { title: 'Sniffed', year: 2001 });

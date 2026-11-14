@@ -3,24 +3,24 @@ import { test } from 'node:test';
 import { type FileRef, type Io, type Memory, type Outcome, chooseFile, lengthMismatch } from '../src/core/choose.ts';
 import type { Cue } from '../src/core/cues.ts';
 import type { Rating } from '../src/core/sync.ts';
-import type { Candidate, DownloadResponse } from '../src/shared/bg-messages.ts';
+import type { Candidate, DownloadResponse, FileId } from '../src/shared/bg-messages.ts';
 
 const FILM = 6000;
 
 /** SRT whose lines say which file they are from; the last line starts at `last` s. */
-function srt(fileId: number, last = FILM - 300): string {
+function srt(fileId: FileId, last = FILM - 300): string {
   const starts = Array.from({ length: 20 }, (_, i) => 10 + (i * (last - 10)) / 19);
   const t = (s: number) => new Date(s * 1000).toISOString().slice(11, 23).replace('.', ',');
   return starts.map((s, i) => `${i + 1}\n${t(s)} --> ${t(s + 2)}\nfile ${fileId}\n`).join('\n');
 }
 
-const cand = (fileId: number, release = `Film.2022.release${fileId}`, rank = 100 - fileId): Candidate => ({ fileId, language: 'en', release, rank });
+const cand = (fileId: FileId, release = `Film.2022.release${fileId}`, rank = 100 - Number(fileId || 0)): Candidate => ({ fileId, language: 'en', release, rank });
 const ref = (c: Candidate): FileRef => ({ fileId: c.fileId, language: c.language, release: c.release });
 
 interface Setup {
   candidates?: Candidate[];
   /** Rating per file id; 'quota' / 'error' make the download fail; a number is the last line's start. */
-  files: Record<number, Rating | 'quota' | 'error' | number>;
+  files: Record<FileId, Rating | 'quota' | 'error' | number>;
   memory?: Memory;
   sync?: boolean;
   search?: 'error';
@@ -34,7 +34,10 @@ interface Setup {
 async function run(s: Setup) {
   const calls: string[] = [];
   let memory: Memory = s.memory ?? { misfits: [] };
-  const fileOf = (cues: Cue[]) => Number(cues[0].text.split(' ')[1]);
+  const fileOf = (cues: Cue[]): FileId => {
+    const raw = cues[0].text.split(' ')[1];
+    return /^\d+$/.test(raw) ? Number(raw) : raw;
+  };
   const io: Io = {
     search: async () => {
       calls.push('search');
@@ -205,6 +208,15 @@ test('switching to a language with nothing that fits keeps the pick of the other
 test('search failure and no results', async () => {
   assert.deepEqual((await run({ files: {}, search: 'error' })).outcome, { kind: 'search-failed', error: 'offline' });
   assert.deepEqual((await run({ candidates: [], files: {} })).outcome, { kind: 'no-results' });
+});
+
+test('quota: skips remaining files from the same source, falls back to another source', async () => {
+  const r = await run({
+    candidates: [cand(1, 'Film.2022.a', 90), cand(2, 'Film.2022.b', 80), cand('os3:9', 'Film.2022.c', 70)],
+    files: { 1: 'quota', 2: 'excellent', 'os3:9': 'good' },
+  });
+  assert.equal(shownId(r.outcome), 'os3:9');
+  assert.deepEqual(r.calls, ['search', 'dl 1', 'dl os3:9']);
 });
 
 test('cancelled mid-way: nothing shown, what was learnt is kept', async () => {

@@ -1,43 +1,33 @@
 /** OpenSubtitles REST API v1 client: search, download, login, with a chrome.storage.local cache. */
-import { rankCandidates, type OsSubtitle, type Wanted } from '../core/rank.ts';
+import { normalize, rankCandidates, type OsSubtitle, type RawCandidate, type Wanted } from '../core/rank.ts';
 import type { Candidate, DownloadResponse, LoginResponse, SearchResponse } from '../shared/bg-messages.ts';
 import type { Settings } from '../shared/settings.ts';
 import pkg from '../../package.json' with { type: 'json' };
+import { SEARCH_MAX_AGE_MS, cacheGet, cachePut, dedupeInFlight, errorText, fetchTimed, type Deps } from './cache.ts';
+
+export type { Deps };
 
 const API = 'https://api.opensubtitles.com/api/v1';
 const USER_AGENT = `SubFix v${pkg.version}`;
 /** Like the desktop app: at most 2 result pages, 20 s per request. */
 const MAX_PAGES = 2;
-const TIMEOUT_MS = 20_000;
-const SEARCH_MAX_AGE_MS = 7 * 24 * 3600_000;
 /** Storage key of the token + API host the last login gave. */
 const LOGIN_KEY = 'os-login';
 const NO_KEY = 'Add your OpenSubtitles API key in SubFix Settings first.';
 
-/** The browser parts this client uses; tests pass mocks. */
-export interface Deps {
-  fetch: typeof fetch;
-  /** chrome.storage.local in the extension. */
-  store: {
-    get(key: string): Promise<Record<string, unknown>>;
-    set(items: Record<string, unknown>): Promise<void>;
-  };
-  loadSettings(): Promise<Settings>;
-  saveSettings(change: Partial<Settings>): Promise<void>;
-  now(): number;
-}
-
 // JSON bodies from the API.
 type Body = Record<string, any>;
 
-/** Movie search by title (+ year), or episode search by series title, season and episode; ranked on metadata only, nothing is downloaded. Cached 7 days. */
-export async function search(wanted: Wanted, deps: Deps): Promise<SearchResponse> {
+export type RawResult = { ok: true; items: RawCandidate[] } | { ok: false; error: string };
+
+/** Fetches OpenSubtitles REST v1 items as RawCandidates (cached 7 days). */
+export async function searchRaw(wanted: Wanted, deps: Deps): Promise<RawResult> {
   try {
     const episode = wanted.season !== undefined && wanted.number !== undefined;
     const which = episode ? `s${wanted.season}e${wanted.number}` : (wanted.year ?? '');
-    const key = `os-search:${wanted.title.trim()}|${which}|${wanted.languages.join(',')}`.toLowerCase();
-    const cached = await cacheGet<Candidate[]>(deps, key, SEARCH_MAX_AGE_MS);
-    if (cached) return { ok: true, candidates: cached };
+    const key = `os-raw:${wanted.title.trim()}|${which}|${wanted.languages.join(',')}`.toLowerCase();
+    const cached = await cacheGet<RawCandidate[]>(deps, key, SEARCH_MAX_AGE_MS);
+    if (cached) return { ok: true, items: cached };
 
     const settings = await deps.loadSettings();
     const items: OsSubtitle[] = [];
@@ -64,7 +54,58 @@ export async function search(wanted: Wanted, deps: Deps): Promise<SearchResponse
       if (page >= Number(data.total_pages ?? 0)) break;
     }
 
-    const candidates = rankCandidates(items, wanted);
+    const title = normalize(wanted.title);
+    const raw: RawCandidate[] = [];
+    for (const { attributes: a } of items) {
+      const file = a.files?.length === 1 ? a.files[0] : undefined;
+      if (!file || a.machine_translated || a.ai_translated) continue;
+      const f = a.feature_details ?? {};
+      if (episode && ((f.season_number ?? wanted.season) !== wanted.season || (f.episode_number ?? wanted.number) !== wanted.number)) continue;
+      raw.push({
+        fileId: file.file_id,
+        language: a.language ?? '',
+        release: a.release || file.file_name || '',
+        downloads: a.download_count,
+        trusted: a.from_trusted,
+        hearingImpaired: a.hearing_impaired,
+        titleMatch: (episode ? [f.parent_title] : [f.title, f.movie_name]).some((t) => t && normalize(t) === title),
+        year: f.year,
+        quotaLimited: true,
+      });
+    }
+    if (raw.length) await cachePut(deps, key, raw);
+    return { ok: true, items: raw };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Movie search by title (+ year), or episode search by series title, season and episode; ranked on metadata only, nothing is downloaded. Cached 7 days. */
+export async function search(wanted: Wanted, deps: Deps): Promise<SearchResponse> {
+  try {
+    const episode = wanted.season !== undefined && wanted.number !== undefined;
+    const which = episode ? `s${wanted.season}e${wanted.number}` : (wanted.year ?? '');
+    const key = `os-search:${wanted.title.trim()}|${which}|${wanted.languages.join(',')}`.toLowerCase();
+    const cached = await cacheGet<Candidate[]>(deps, key, SEARCH_MAX_AGE_MS);
+    if (cached) return { ok: true, candidates: cached };
+
+    const res = await searchRaw(wanted, deps);
+    if (!res.ok) return res;
+    // Re-score with rankCandidates semantics on RawCandidate -> Candidate.
+    const candidates = rankCandidates(
+      res.items.map((r) => ({
+        attributes: {
+          language: r.language,
+          download_count: r.downloads,
+          release: r.release,
+          from_trusted: r.trusted,
+          hearing_impaired: r.hearingImpaired,
+          feature_details: r.titleMatch ? { title: wanted.title, parent_title: wanted.title, year: r.year } : { year: r.year },
+          files: [{ file_id: Number(r.fileId) }],
+        },
+      })),
+      wanted,
+    );
     if (candidates.length) await cachePut(deps, key, candidates);
     return { ok: true, candidates };
   } catch (e) {
@@ -77,12 +118,7 @@ const inFlight = new Map<number, Promise<DownloadResponse>>();
 
 /** One subtitle file's text. Kept forever per file, so fetching it again spends no quota. */
 export function download(fileId: number, deps: Deps): Promise<DownloadResponse> {
-  let pending = inFlight.get(fileId);
-  if (!pending) {
-    pending = fetchFile(fileId, deps).finally(() => inFlight.delete(fileId));
-    inFlight.set(fileId, pending);
-  }
-  return pending;
+  return dedupeInFlight(inFlight, fileId, () => fetchFile(fileId, deps));
 }
 
 async function fetchFile(fileId: number, deps: Deps): Promise<DownloadResponse> {
@@ -171,12 +207,8 @@ async function api(deps: Deps, settings: Settings, path: string, body?: object, 
 }
 
 /** fetch with a timeout and a readable network error. */
-async function call(deps: Deps, url: string, init: RequestInit = {}): Promise<Response> {
-  try {
-    return await deps.fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
-  } catch (e) {
-    throw new Error(`Could not reach OpenSubtitles (${errorText(e)}).`);
-  }
+function call(deps: Deps, url: string, init: RequestInit = {}): Promise<Response> {
+  return fetchTimed(deps, url, 'OpenSubtitles', init);
 }
 
 function failure(what: string, status: number, data: Body): string {
@@ -187,23 +219,4 @@ function failure(what: string, status: number, data: Body): string {
 
 function fail(e: unknown): { ok: false; error: string } {
   return { ok: false, error: errorText(e) };
-}
-
-function errorText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
-
-/** The value cached under `key`, unless older than `maxAgeMs`. */
-async function cacheGet<T>(deps: Deps, key: string, maxAgeMs = Infinity): Promise<T | undefined> {
-  const entry = (await deps.store.get(key))[key] as { at: number; value: T } | undefined;
-  return entry && deps.now() - entry.at <= maxAgeMs ? entry.value : undefined;
-}
-
-/** Best effort: a full or failing storage must not lose a good result. */
-async function cachePut(deps: Deps, key: string, value: unknown): Promise<void> {
-  try {
-    await deps.store.set({ [key]: { at: deps.now(), value } });
-  } catch {
-    // not cached; asked again, it is fetched again
-  }
 }

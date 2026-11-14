@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { rankCandidates, type OsSubtitle } from '../src/core/rank.ts';
+import { rankCandidates, scoreCandidates, type OsSubtitle, type RawCandidate } from '../src/core/rank.ts';
 
 let nextId = 1;
 /** A search result for Fall (2022) in English unless overridden. */
@@ -90,4 +90,15 @@ test('episodes: matched by series title, other episodes dropped', () => {
   ];
   const wanted = { title: 'The Boys', season: 1, number: 1, languages: ['en'] };
   assert.deepEqual(rankCandidates(items, wanted).map((c) => c.fileId), [4, 1]);
+});
+
+test('scoreCandidates merges multiple sources, deduplicates releases preferring free/no-quota, and ranks uniformly', () => {
+  const raw: RawCandidate[] = [
+    { fileId: 101, language: 'bg', release: 'Naruto.S01E01.WEB-DL', downloads: 50, titleMatch: true, quotaLimited: true },
+    { fileId: 'os3:101', language: 'bg', release: 'Naruto S01E01 WEB-DL', downloads: 50, titleMatch: true },
+    { fileId: 'gestdown:1', language: 'en', release: 'Naruto.S01E01.AMZN.WEB-DL', downloads: 20, titleMatch: true },
+    { fileId: 'os3:other', language: 'bg', release: 'Other.Show.S01E01', downloads: 9999, titleMatch: false },
+  ];
+  const ranked = scoreCandidates(raw, { title: 'Naruto', season: 1, number: 1, languages: ['bg', 'en'] });
+  assert.deepEqual(ranked.map((c) => c.fileId), ['os3:101', 'gestdown:1']);
 });

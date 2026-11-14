@@ -27,21 +27,23 @@ const TRAILING_GROUP = /^(.*\S)\s*([(\[])([^()\[\]]*)[)\]]$/;
 const FORMAT_TAG = /\b(?:4K|UHD|HD|SD|HDR|OV|OmU|OmeU|dt|dubbed|subbed|subtitled|subtitles?|audio|ondertiteld)\b/i;
 const YEAR = /^(?:19|20)\d{2}$/;
 /**
- * An episode label: "S01E02", "S1 E3", "1x02", "Season 1, Episode 2", or Disney+'s "S1:E3" / "T1:E3" (any letters,
- * a colon between). Not inside a word or number, so "4x4" or "Se7en" stay titles.
+ * An episode label: "S01E02", "S1 E3", "1x02", "Season 1, Episode 2", Disney+'s "S1:E3" / "T1:E3" (any letters,
+ * a colon between), or standalone "Episode 1" / "Ep. 1" (season defaults to 1). Not inside a word or number,
+ * so "4x4", "Se7en", "E1", and Roman-numeral "Episode IV" stay titles.
  */
 const EPISODE_LABEL = new RegExp(
   String.raw`(?<![\p{L}\p{N}])(?:` +
-    String.raw`S(\d{1,2})[ .]?E(\d{1,3})|\p{L}(\d{1,2})\s*:\s*\p{L}(\d{1,3})|(\d{1,2})x(\d{2,3})|season\s*(\d{1,2})\W{0,3}episode\s*(\d{1,3})` +
+    String.raw`S(\d{1,2})[ .]?E(\d{1,3})|\p{L}(\d{1,2})\s*:\s*\p{L}(\d{1,3})|(\d{1,2})x(\d{2,3})|season\s*(\d{1,2})\W{0,3}episode\s*(\d{1,3})|(?:ep\.?|episode)\s*(\d{1,4})` +
     String.raw`)(?![\p{L}\p{N}])`,
   'iu',
 );
 
-/** Season and episode number from an episode label in `text`, or undefined. */
+/** Season and episode number from an episode label in `text`, or undefined. Standalone "Episode N" defaults to season 1. */
 export function episodeNumbers(text: string): { season: number; number: number } | undefined {
   const m = text.match(EPISODE_LABEL);
   if (!m) return undefined;
-  const [season, number] = m.slice(1).filter(Boolean).map(Number);
+  if (m[9]) return { season: 1, number: Number(m[9]) };
+  const [season, number] = m.slice(1, 9).filter(Boolean).map(Number);
   return { season, number };
 }
 

@@ -179,8 +179,9 @@ export class Card {
     const missing = () =>
       !title.value.trim() ? title
       : !season.value && !episode.value && !guess?.episode ? undefined
-      : !(Number(season.value) >= 1) ? season
+      : !(Number(season.value) >= 1) && !(Number(episode.value) >= 1) ? season
       : !(Number(episode.value) >= 1) ? episode
+      : season.value && !(Number(season.value) >= 1) ? season
       : undefined;
     form.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -188,7 +189,7 @@ export class Card {
       if (field) return field.focus();
       const name = title.value.trim();
       const y = Number(year.value);
-      if (season.value) this.actions.search({ title: name, episode: true, season: Number(season.value), number: Number(episode.value) });
+      if (season.value || episode.value) this.actions.search({ title: name, episode: true, season: Number(season.value) || 1, number: Number(episode.value) });
       else this.actions.search({ title: name, year: y >= 1900 && y <= 2100 ? y : undefined });
     });
     if (focus) requestAnimationFrame(() => (missing() ?? title).select());

@@ -170,7 +170,6 @@ async function findSubtitles(guess: TitleGuess, only?: string) {
   try {
     const settings = await loadSettings();
     if (stale()) return;
-    if (!settings.apiKey) return card.show(NO_KEY);
     if (!searchable(guess)) return card.show({ kind: 'form', guess });
     const label = titleText(guess);
     const key = memoryKey(guess);
@@ -241,14 +240,6 @@ function report(o: Outcome, guess: TitleGuess, settings: Settings, languages: st
   }
 }
 
-const NO_KEY: View = {
-  kind: 'status',
-  tone: 'warn',
-  text: 'Add your OpenSubtitles API key',
-  detail: 'SubFix searches OpenSubtitles with your own free key.',
-  settings: true,
-};
-
 /** `message`: OpenSubtitles' own words, e.g. when the limit resets. */
 function quotaView(settings: Settings, message: string): View {
   const login = settings.token ? '' : '\nWithout an account you get 5 files a day; log in with a free account in settings for 20.';
@@ -307,12 +298,11 @@ function openSettings() {
   chrome.runtime.sendMessage({ type: 'open-options' } satisfies BgRequest).catch(() => {});
 }
 
-/** The first question: the API key if missing, else "Is this <title>?" (or the title form). */
+/** The first question: "Is this <title>?" (or the title form). */
 async function start() {
-  const settings = await loadSettings();
   if (busy || card.on) return;
   const guess = guessTitle();
-  card.show(!settings.apiKey ? NO_KEY : guess && searchable(guess) ? { kind: 'ask', guess } : { kind: 'form', guess });
+  card.show(guess && searchable(guess) ? { kind: 'ask', guess } : { kind: 'form', guess });
 }
 
 /** Another title's tracks: drop what belongs to the last one. */
@@ -396,6 +386,4 @@ chrome.storage.onChanged.addListener((changes, area) => {
       card.show(card.view);
     }
   });
-  // The API key was just saved in the options page: move on to the title question.
-  if (card.isOpen && card.view === NO_KEY) void start();
 });

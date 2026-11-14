@@ -1,4 +1,4 @@
-import type { Candidate } from '../shared/bg-messages.ts';
+import type { Candidate, FileId } from '../shared/bg-messages.ts';
 
 /** One `data[]` item of OpenSubtitles' `GET /subtitles` (only the fields used here). */
 export interface OsSubtitle {
@@ -15,6 +15,20 @@ export interface OsSubtitle {
   };
 }
 
+/** Source-agnostic subtitle item before ranking. */
+export interface RawCandidate {
+  fileId: FileId;
+  language: string;
+  release: string;
+  downloads?: number;
+  trusted?: boolean;
+  hearingImpaired?: boolean;
+  titleMatch?: boolean;
+  year?: number;
+  /** True when downloading draws from a daily quota (ties prefer non-quota sources). */
+  quotaLimited?: boolean;
+}
+
 /** What the user is watching. `languages` most wanted first. With `season` and `number`, an episode of series `title`. */
 export interface Wanted {
   title: string;
@@ -27,52 +41,104 @@ export interface Wanted {
 /** Release-name tags, as whole words (Prime Video files are AMZN). */
 const AMAZON = /(?<![a-z\d])amzn(?![a-z\d])/i;
 const STREAMING = /(?<![a-z\d])(web[-. _]?(dl|rip)|nf|dsnp)(?![a-z\d])/i;
+const releaseKey = (language: string, release: string) => `${language.toLowerCase()}|${normalize(release)}`;
 
 /**
- * Turns search results into candidates, best first, from metadata only (nothing downloaded).
- * When any result's title matches exactly, results for other films are dropped (they would waste
- * quota). For an episode the series title is matched, and results for other episodes are dropped. Points: year matches 500; 100 per language place from the end of the list (first
- * language highest); release tag AMZN 30, WEB-DL/WEBRip/NF/DSNP 20; trusted uploader 10; 5 per
- * tenfold downloads (log scale). So year beats language beats the rest; on a tie, not hearing
- * impaired first. Machine/AI translations and multi-part uploads (each file covers only part of
- * the film) are left out, and every file appears once.
+ * Scores, deduplicates and sorts candidates from any set of sources on metadata alone.
+ * When any item's title matches exactly, items from other titles are dropped. Identical
+ * (language, release) pairs keep the non-quota-limited (or higher-ranked) entry.
+ */
+export function scoreCandidates(items: RawCandidate[], wanted: Wanted): Candidate[] {
+  const languages = wanted.languages.map((l) => l.toLowerCase());
+  const seenIds = new Set<FileId>();
+  const scored: { candidate: Candidate; titleMatch: boolean; hearingImpaired: boolean; quotaLimited: boolean }[] = [];
+
+  for (const item of items) {
+    if (seenIds.has(item.fileId)) continue;
+    seenIds.add(item.fileId);
+    const place = languages.indexOf(item.language.toLowerCase());
+    const rank =
+      (wanted.year && item.year === wanted.year ? 500 : 0) +
+      (place < 0 ? 0 : 100 * (languages.length - place)) +
+      (AMAZON.test(item.release) ? 30 : STREAMING.test(item.release) ? 20 : 0) +
+      (item.trusted ? 10 : 0) +
+      5 * Math.log10((item.downloads ?? 0) + 1);
+    scored.push({
+      candidate: { fileId: item.fileId, language: item.language, release: item.release, rank },
+      titleMatch: !!item.titleMatch,
+      hearingImpaired: !!item.hearingImpaired,
+      quotaLimited: !!item.quotaLimited,
+    });
+  }
+
+  const kept = scored.some((s) => s.titleMatch) ? scored.filter((s) => s.titleMatch) : scored;
+  const sourceOf = (id: FileId) => (typeof id === 'number' ? 'os' : id.split(':')[0]);
+
+  // Across different sources, identical (language, release) prefers non-quota-limited copies while keeping the best rank.
+  const bestByRelease = new Map<string, (typeof kept)[number]>();
+  const deduped: typeof kept = [];
+  for (const entry of kept) {
+    if (!entry.candidate.release) {
+      deduped.push(entry);
+      continue;
+    }
+    const k = releaseKey(entry.candidate.language, entry.candidate.release);
+    const prev = bestByRelease.get(k);
+    if (!prev || sourceOf(prev.candidate.fileId) === sourceOf(entry.candidate.fileId)) {
+      if (!prev) bestByRelease.set(k, entry);
+      deduped.push(entry);
+      continue;
+    }
+    const maxRank = Math.max(prev.candidate.rank, entry.candidate.rank);
+    const preferEntry = prev.quotaLimited && !entry.quotaLimited ? true : !prev.quotaLimited && entry.quotaLimited ? false : entry.candidate.rank > prev.candidate.rank;
+    if (preferEntry) {
+      const idx = deduped.indexOf(prev);
+      const merged = { ...entry, candidate: { ...entry.candidate, rank: maxRank } };
+      deduped[idx] = merged;
+      bestByRelease.set(k, merged);
+    } else {
+      prev.candidate.rank = maxRank;
+    }
+  }
+
+  deduped.sort(
+    (x, y) =>
+      y.candidate.rank - x.candidate.rank ||
+      Number(x.quotaLimited) - Number(y.quotaLimited) ||
+      Number(x.hearingImpaired) - Number(y.hearingImpaired),
+  );
+  return deduped.map((s) => s.candidate);
+}
+
+/**
+ * Turns OpenSubtitles REST v1 search results into ranked candidates from metadata only.
  */
 export function rankCandidates(items: OsSubtitle[], wanted: Wanted): Candidate[] {
   const title = normalize(wanted.title);
   const episode = wanted.season !== undefined && wanted.number !== undefined;
-  const languages = wanted.languages.map((l) => l.toLowerCase());
-  const seen = new Set<number>();
-  const scored: { candidate: Candidate; titleMatch: boolean; hearingImpaired: boolean }[] = [];
+  const raw: RawCandidate[] = [];
   for (const { attributes: a } of items) {
     const file = a.files?.length === 1 ? a.files[0] : undefined;
-    if (!file || seen.has(file.file_id) || a.machine_translated || a.ai_translated) continue;
-    seen.add(file.file_id);
-
+    if (!file || a.machine_translated || a.ai_translated) continue;
     const f = a.feature_details ?? {};
     if (episode && ((f.season_number ?? wanted.season) !== wanted.season || (f.episode_number ?? wanted.number) !== wanted.number)) continue;
-    const language = a.language ?? '';
-    const place = languages.indexOf(language.toLowerCase());
-    const release = a.release || file.file_name || '';
-    const rank =
-      (wanted.year && f.year === wanted.year ? 500 : 0) +
-      (place < 0 ? 0 : 100 * (languages.length - place)) +
-      (AMAZON.test(release) ? 30 : STREAMING.test(release) ? 20 : 0) +
-      (a.from_trusted ? 10 : 0) +
-      5 * Math.log10((a.download_count ?? 0) + 1);
-    scored.push({
-      candidate: { fileId: file.file_id, language, release, rank },
+    raw.push({
+      fileId: file.file_id,
+      language: a.language ?? '',
+      release: a.release || file.file_name || '',
+      downloads: a.download_count,
+      trusted: a.from_trusted,
+      hearingImpaired: a.hearing_impaired,
       titleMatch: (episode ? [f.parent_title] : [f.title, f.movie_name]).some((t) => t && normalize(t) === title),
-      hearingImpaired: !!a.hearing_impaired,
+      year: f.year,
+      quotaLimited: true,
     });
   }
-  const kept = scored.some((s) => s.titleMatch) ? scored.filter((s) => s.titleMatch) : scored;
-  return kept
-    .sort((x, y) => y.candidate.rank - x.candidate.rank || Number(x.hearingImpaired) - Number(y.hearingImpaired))
-    .map((s) => s.candidate);
+  return scoreCandidates(raw, wanted);
 }
 
 /** Lowercase letters and digits of any script, single spaces, no accents. */
-function normalize(s: string): string {
+export function normalize(s: string): string {
   return s
     .normalize('NFKD')
     .replace(/\p{M}/gu, '')

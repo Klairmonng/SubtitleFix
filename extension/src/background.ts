@@ -1,5 +1,7 @@
 import { type Frame, type FrameInfo, chooseTarget, hasAdapter, originPattern, probeFrame, showNotice, siteName } from './background/frames.ts';
-import { download, login, search, type Deps } from './background/opensubtitles.ts';
+import type { Deps } from './background/cache.ts';
+import { login } from './background/opensubtitles.ts';
+import { downloadAny, searchAll } from './background/sources.ts';
 import type { BgRequest } from './shared/bg-messages.ts';
 import { loadSettings, saveSettings } from './shared/settings.ts';
 
@@ -128,9 +130,9 @@ const deps: Deps = {
 function handle(req: BgRequest): Promise<unknown> | undefined {
   switch (req?.type) {
     case 'search':
-      return search(req, deps);
+      return searchAll(req, deps);
     case 'download':
-      return download(req.fileId, deps);
+      return downloadAny(req.fileId, deps);
     case 'login':
       return login(req.username, req.password, deps);
     case 'open-options':

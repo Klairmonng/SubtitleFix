@@ -17,7 +17,8 @@ const SITE_SEP = /\s+(?:\||·|•|—|::)\s+/;
 const DASH_SEP = /\s+[-–]\s+/;
 const YEAR_GROUP = /[(\[](?:19|20)\d{2}[)\]]/;
 const WATCH = /^(?:watch|stream)\s+/i;
-const TRAILING_WORD = /\s+(?:online|free|full movie|full film|in hd|hd|streaming)$/i;
+const TRAILING_SITE = /\s+(?:at|on)\s+[\p{L}\p{N}.-]+$/iu;
+const TRAILING_WORD = /\s+(?:(?:english|eng|raw|multi)\s+)?(?:subbed|dubbed|sub|dub|online|free|full movie|full film|in hd|hd|streaming)$/i;
 
 /**
  * The part of a page title that names the film: "Watch Fall (2022) Online Free | Mock Movies" → "Fall (2022)".
@@ -31,6 +32,10 @@ export function filmTitle(raw: string): string {
   const year = dashes.findIndex((p) => YEAR_GROUP.test(p));
   let s = year >= 0 ? dashes.slice(0, year + 1).join(' - ') : part;
   let siteText = parts.length > 1 || (year >= 0 && year < dashes.length - 1);
+  if ((siteText || WATCH.test(s)) && TRAILING_SITE.test(s)) {
+    s = s.replace(TRAILING_SITE, '');
+    siteText = true;
+  }
   for (let t = s.replace(TRAILING_WORD, ''); t !== s; t = s.replace(TRAILING_WORD, '')) {
     s = t;
     siteText = true;

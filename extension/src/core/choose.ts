@@ -2,7 +2,7 @@
  * Which OpenSubtitles file to show for a title: the decision logic behind the card's search.
  * Search, download, sync and storage are injected, so this runs (and is tested) without a browser.
  */
-import type { Candidate, DownloadResponse, SearchResponse } from '../shared/bg-messages.ts';
+import type { Candidate, DownloadResponse, FileId, SearchResponse } from '../shared/bg-messages.ts';
 import { type Cue, formatTime } from './cues.ts';
 import { parseSrt } from './srt.ts';
 import type { Rating } from './sync.ts';
@@ -17,6 +17,9 @@ const SPARE = 120;
 const STRETCH = 25 / (24000 / 1001);
 
 export type FileRef = Pick<Candidate, 'fileId' | 'language' | 'release'>;
+
+/** Source prefix of a FileId ('os' for numeric OpenSubtitles REST v1 IDs, else the prefix before ':'). */
+const sourceOf = (fileId: FileId): string => (typeof fileId === 'number' ? 'os' : fileId.split(':')[0]);
 
 /** Kept per title between searches. */
 export interface Memory {
@@ -36,7 +39,7 @@ interface Wanted {
 
 export interface Io {
   search(): Promise<SearchResponse>;
-  download(fileId: number): Promise<DownloadResponse>;
+  download(fileId: FileId): Promise<DownloadResponse>;
   /** Fits cues to Prime's track; absent when there is no track, and files are shown as they are. */
   sync?: (cues: Cue[]) => { cues: Cue[]; rating: Rating };
   load(): Promise<Memory>;
@@ -164,6 +167,7 @@ export async function chooseFile(wanted: Wanted, io: Io): Promise<Outcome> {
     const fresh = [...res.candidates].sort((a, b) => b.rank - a.rank).filter((c) => !known.has(c.fileId));
     io.log(`${res.candidates.length} files found, ${fresh.length} not tried before`);
     if (!res.candidates.length) return { kind: 'no-results' };
+    const quotaSources = new Set<string>();
     const cantFit = (c: FileRef) => mismatch(c, wanted.year, new Set([...misfits, ...passed].map((f) => norm(f.release)).filter(Boolean)));
     const total = Math.min(MAX_DOWNLOADS, fresh.length);
     let quota = '';
@@ -172,6 +176,7 @@ export async function chooseFile(wanted: Wanted, io: Io): Promise<Outcome> {
     let next = 0;
     while (next < fresh.length && downloads < MAX_DOWNLOADS) {
       const c = fresh[next++];
+      if (quotaSources.has(sourceOf(c.fileId))) continue;
       const why = cantFit(c);
       if (why) {
         io.log(`Skip ${c.release}: ${why}`);
@@ -184,7 +189,9 @@ export async function chooseFile(wanted: Wanted, io: Io): Promise<Outcome> {
       if (io.stale()) return CANCELLED;
       if (!a.ok && a.quota) {
         quota = a.error;
-        break;
+        quotaSources.add(sourceOf(c.fileId));
+        downloads--;
+        continue;
       }
       if (!a.ok && !a.misfit) {
         error = a.error;

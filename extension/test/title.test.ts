@@ -147,4 +147,13 @@ test('titles with an episode label give the series, season and episode, no year 
   assert.equal(parseTitle('S01E02'), undefined);
   // Films stay films.
   assert.deepEqual(parseTitle('Fall (2022)'), { title: 'Fall', year: 2022 });
+  assert.deepEqual(parseTitle('Star Wars: Episode IV - A New Hope'), { title: 'Star Wars: Episode IV - A New Hope' });
+});
+
+test('standalone episode labels (anime / single-season) default to season 1', () => {
+  assert.deepEqual(parseTitle('Naruto Episode 1'), { title: 'Naruto', episode: true, season: 1, number: 1 });
+  assert.deepEqual(parseTitle('One Piece Episode 1050 (English Dubbed)'), { title: 'One Piece', episode: true, season: 1, number: 1050 });
+  assert.deepEqual(parseTitle('Attack on Titan Ep. 5'), { title: 'Attack on Titan', episode: true, season: 1, number: 5 });
+  assert.deepEqual(parseTitle('Naruto Shippuden Ep 12 - Filler'), { title: 'Naruto Shippuden', episode: true, season: 1, number: 12 });
+  assert.equal(parseTitle('Episode 1'), undefined);
 });

@@ -104,7 +104,19 @@ export async function background(): Promise<Worker> {
           return json(200, { link: `https://www.opensubtitles.com/download/x/subfile/${id}.srt`, remaining: 2 });
         }
         const file = url.match(/subfile\/(\d+)\.srt$/);
-        return file ? new Response(files[Number(file[1])]) : json(404, {});
+        if (file) return new Response(files[Number(file[1])]);
+        if (url.includes('v3-cinemeta.strem.io')) {
+          return json(200, { metas: g.os.free ? [{ id: 'tt15325794', name: 'Fall', releaseInfo: '2022' }] : [] });
+        }
+        if (url.includes('opensubtitles-v3.strem.io/subtitles/')) {
+          return json(200, {
+            subtitles: g.os.free
+              ? [{ id: 'f4', url: 'https://subs5.strem.io/free/4.srt', lang: 'eng', movieReleaseName: 'Fall.2022.720p.BluRay.x264' }]
+              : [],
+          });
+        }
+        if (url === 'https://subs5.strem.io/free/4.srt') return new Response(files[4]);
+        return json(404, {});
       };
     },
     { files: FILES, results: RESULTS },
@@ -118,6 +130,7 @@ export async function resetStorage(settings: object | null = { languages: ['en']
     (globalThis as any).os.calls = [];
     (globalThis as any).os.queries = [];
     (globalThis as any).os.quota = false;
+    (globalThis as any).os.free = false;
     (globalThis as any).os.searchDelay = 0;
     await chrome.storage.local.clear();
     if (settings) await chrome.storage.local.set({ settings });
