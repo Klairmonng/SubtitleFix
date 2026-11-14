@@ -18,7 +18,9 @@
   "host_permissions": [
     "https://*.opensubtitles.com/*",
     "https://*.strem.io/*",
-    "https://api.gestdown.info/*"
+    "https://api.gestdown.info/*",
+    "https://www.subtitlecat.com/*",
+    "https://translate.googleapis.com/*"
   ],
   "optional_host_permissions": [
     "*://*/*"

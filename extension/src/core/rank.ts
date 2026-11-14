@@ -27,6 +27,8 @@ export interface RawCandidate {
   year?: number;
   /** True when downloading draws from a daily quota (ties prefer non-quota sources). */
   quotaLimited?: boolean;
+  /** True when translated or hosted by a machine-translation mirror (ranks below human subs in the same language). */
+  machineTranslated?: boolean;
 }
 
 /** What the user is watching. `languages` most wanted first. With `season` and `number`, an episode of series `title`. */
@@ -117,6 +119,7 @@ export function scoreCandidates(items: RawCandidate[], wanted: Wanted): Candidat
       (place < 0 ? 0 : 100 * (languages.length - place)) +
       (AMAZON.test(item.release) ? 30 : STREAMING.test(item.release) ? 20 : 0) +
       (item.trusted ? 10 : 0) +
+      (item.machineTranslated ? -60 : 0) +
       (!wantsChinese && EXPLICIT_CJK_TAG.test(item.release) ? -500 : 0) +
       5 * Math.log10((item.downloads ?? 0) + 1);
     scored.push({

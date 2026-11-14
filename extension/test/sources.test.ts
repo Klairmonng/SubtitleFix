@@ -177,4 +177,82 @@ test('rejects invalid download IDs or untrusted URLs', async () => {
   assert.equal(badUrl.ok, false);
   const badId = await downloadAny('gestdown:../etc/passwd', deps);
   assert.equal(badId.ok, false);
+  const badSc = await downloadAny('sc:https://evil.example/subs/1/a.srt', deps);
+  assert.equal(badSc.ok, false);
+  const badScTx = await downloadAny('sc:tx:bg:https://www.subtitlecat.com/not-subs/a.srt', deps);
+  assert.equal(badScTx.ok, false);
+});
+
+const SC_SEARCH_HTML = `<table>
+  <tr><td><a href="subs/1491/Naruto.S01E01.Enter.Naruto.Uzumaki.en.html">Naruto.S01E01.Enter.Naruto.Uzumaki.en</a></td><td class="sub-table__metric"><span class="sub-table__metric-value">21<span class="sub-table__metric-unit"> downloads</span></span></td></tr>
+  <tr><td><a href="subs/999/Naruto.Shippuuden.001.html">Naruto.Shippuuden.001</a></td><td class="sub-table__metric"><span class="sub-table__metric-value">50<span class="sub-table__metric-unit"> downloads</span></span></td></tr>
+  <tr><td><a href="subs/888/Naruto.S01E02.html">Naruto.S01E02</a></td><td class="sub-table__metric"><span class="sub-table__metric-value">90<span class="sub-table__metric-unit"> downloads</span></span></td></tr>
+</table>`;
+
+const SC_DETAIL_HTML = `
+  <a href="/subs/1491/Naruto.S01E01.Enter.Naruto.Uzumaki.en-en.srt">Download</a>
+  <button id="bg" onclick="translate_from_server_folder('bg', 'Naruto.S01E01.Enter.Naruto.Uzumaki.en-orig.srt', '/subs/1491/')">Translate</button>
+`;
+
+const ORIG_SRT = [
+  '1\n00:00:01,000 --> 00:00:02,000\nHello world!',
+  '2\n00:00:03,500 --> 00:00:05,000\nFirst line\nSecond line',
+].join('\n\n');
+
+test('SubtitleCat: searches existing .srt files and falls back to Google Translate when missing in target language', async () => {
+  const { calls, deps } = setup((url) => {
+    if (url === 'https://www.subtitlecat.com/index.php?search=Naruto%20S01E01') return [200, SC_SEARCH_HTML];
+    if (url === 'https://www.subtitlecat.com/subs/1491/Naruto.S01E01.Enter.Naruto.Uzumaki.en.html') return [200, SC_DETAIL_HTML];
+    if (url === 'https://www.subtitlecat.com/subs/1491/Naruto.S01E01.Enter.Naruto.Uzumaki.en-en.srt') return [200, ORIG_SRT];
+    if (url === 'https://www.subtitlecat.com/subs/1491/Naruto.S01E01.Enter.Naruto.Uzumaki.en-orig.srt') return [200, ORIG_SRT];
+    if (url.startsWith('https://translate.googleapis.com/translate_a/single')) {
+      const q = new URL(url).searchParams.get('q') ?? '';
+      const out = q
+        .split('\n')
+        .map((line) => `[bg] ${line}`)
+        .join('\n');
+      return [200, [[[out, q]]]];
+    }
+    return [404, {}];
+  });
+
+  const bgRes = await searchAll({ title: 'Naruto', season: 1, number: 1, languages: ['bg'] }, deps);
+  assert.ok(bgRes.ok);
+  assert.deepEqual(
+    bgRes.candidates.map((c) => [c.fileId, c.language]),
+    [['sc:tx:bg:https://www.subtitlecat.com/subs/1491/Naruto.S01E01.Enter.Naruto.Uzumaki.en-orig.srt', 'bg']],
+  );
+
+  const dl = await downloadAny(bgRes.candidates[0].fileId, deps);
+  assert.ok(dl.ok);
+  assert.match(dl.text, /00:00:01,000 --> 00:00:02,000\n\[bg\] Hello world!/);
+  assert.match(dl.text, /00:00:03,500 --> 00:00:05,000\n\[bg\] First line Second line/);
+
+  // Cached on second download: zero extra network calls.
+  const count = calls.length;
+  assert.deepEqual(await downloadAny(bgRes.candidates[0].fileId, deps), dl);
+  assert.equal(calls.length, count);
+
+  // Direct .srt link is used for English when already present on the page (no translate call).
+  const enRes = await searchAll({ title: 'Naruto', season: 1, number: 1, languages: ['en'] }, deps);
+  assert.ok(enRes.ok);
+  assert.deepEqual(
+    enRes.candidates.map((c) => c.fileId),
+    ['sc:https://www.subtitlecat.com/subs/1491/Naruto.S01E01.Enter.Naruto.Uzumaki.en-en.srt'],
+  );
+  assert.deepEqual(await downloadAny(enRes.candidates[0].fileId, deps), { ok: true, text: ORIG_SRT });
+
+  // Splits translation batches when Google Translate collapses a newline.
+  const collapsed = setup((url) => {
+    if (url === 'https://www.subtitlecat.com/subs/1/collapse-orig.srt') return [200, ORIG_SRT];
+    if (url.startsWith('https://translate.googleapis.com/translate_a/single')) {
+      const q = new URL(url).searchParams.get('q') ?? '';
+      return [200, [[[q.replace(/\n/g, ' '), q]]]];
+    }
+    return [404, {}];
+  });
+  const splitDl = await downloadAny('sc:tx:bg:https://www.subtitlecat.com/subs/1/collapse-orig.srt', collapsed.deps);
+  assert.ok(splitDl.ok);
+  assert.match(splitDl.text, /Hello world!/);
+  assert.match(splitDl.text, /First line Second line/);
 });

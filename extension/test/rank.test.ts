@@ -187,3 +187,18 @@ test('penalizes releases with explicit Chinese Chs/Cht tags when Chinese is not 
   );
   assert.deepEqual(ranked.map((c) => c.fileId), [2, 1]);
 });
+
+test('machineTranslated candidates rank after human subtitles in the same language, while preserving language priority', () => {
+  const ranked = scoreCandidates(
+    [
+      { fileId: 'sc:tx:bg', language: 'bg', release: 'Naruto.S01E01.AMZN.WEB-DL', downloads: 5000, titleMatch: true, machineTranslated: true },
+      { fileId: 'sc:tx:en', language: 'en', release: 'Naruto.S01E01.AMZN.WEB-DL', downloads: 5000, titleMatch: true, machineTranslated: true },
+      { fileId: 'os3:en', language: 'en', release: 'Naruto.S01E01.DVDRip', downloads: 10, titleMatch: true },
+    ],
+    { title: 'Naruto', season: 1, number: 1, languages: ['bg', 'en'] },
+  );
+  assert.deepEqual(
+    ranked.map((c) => c.fileId),
+    ['sc:tx:bg', 'os3:en', 'sc:tx:en'],
+  );
+});
