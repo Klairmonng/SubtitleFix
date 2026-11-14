@@ -181,6 +181,83 @@ test('rejects invalid download IDs or untrusted URLs', async () => {
   assert.equal(badSc.ok, false);
   const badScTx = await downloadAny('sc:tx:bg:https://www.subtitlecat.com/not-subs/a.srt', deps);
   assert.equal(badScTx.ok, false);
+  const badSunacs = await downloadAny('sunacs:/other.php?id=1', deps);
+  assert.equal(badSunacs.ok, false);
+});
+
+const SUNACS_SEARCH_HTML = `<table>
+  <tr><td><a href="/subtitles/Boruto_Naruto_Next_Generations_01x01_01x09-121449/">Boruto - Naruto Next Generations - 01x01 - 01x09</a></td><td>1</td><td>23.976</td></tr>
+  <tr><td><a href="/subtitles/Naruto_Shippuuden_001_012-51686/">Naruto Shippuuden - 001 - 012</a></td><td>1</td><td>23.976</td></tr>
+  <tr><td><a href="/subtitles/Naruto_051_100-48575/">Naruto - 051 - 100</a><span class="smGray"> (2002)</span></td><td>1</td><td>23.976</td></tr>
+  <tr><td><a href="/subtitles/Naruto_001_050-48573/" title="<b>Филм: Naruto - 001 - 050</b><br>Превод: conquest">Naruto - 001 - 050</a><span class="smGray"> (2002)</span></td><td>1</td><td>23.976</td></tr>
+</table>`;
+
+const SUNACS_INFO_HTML = `
+  <a href="/getentry.php?id=48573&ei=0">Naruto - 028.srt</a>
+  <a href="/getentry.php?id=48573&ei=1">Naruto (TV) 01bg.srt</a>
+  <a href="/getentry.php?id=48573&ei=2">Naruto (TV) 02bg.srt</a>
+  <a href="/getentry.php?id=48573&ei=50">subsunacs.net_48573.txt</a>
+`;
+
+const WIN1251_BYTES = new Uint8Array([
+  // "1\n00:00:01,000 --> 00:00:02,000\nЗдравей\n" in windows-1251 (З=0xC7 д=0xE4 р=0xF0 а=0xE0 в=0xE2 е=0xE5 й=0xE9)
+  ...Buffer.from('1\n00:00:01,000 --> 00:00:02,000\n', 'ascii'),
+  0xc7, 0xe4, 0xf0, 0xe0, 0xe2, 0xe5, 0xe9, 0x0a,
+]);
+
+test('Subsunacs: searches bg-only packs, extracts matching episode .srt with windows-1251 decoding, and outranks machine translations', async () => {
+  const calls: string[] = [];
+  const stored = new Map<string, unknown>();
+  const deps: Deps = {
+    fetch: (async (url: string) => {
+      const u = String(url);
+      calls.push(u);
+      if (u === 'https://subsunacs.net/search.php?m=Naruto+01x01&l=0&t=Submit' || u === 'https://subsunacs.net/search.php?m=Naruto%2001x01&l=0&t=Submit') {
+        return new Response('<table></table>', { status: 200 });
+      }
+      if (u === 'https://subsunacs.net/search.php?m=Naruto&l=0&t=Submit') {
+        return new Response(SUNACS_SEARCH_HTML, { status: 200 });
+      }
+      if (u === 'https://subsunacs.net/subtitles/Naruto_001_050-48573/!') {
+        return new Response(SUNACS_INFO_HTML, { status: 200 });
+      }
+      if (u === 'https://subsunacs.net/getentry.php?id=48573&ei=1') {
+        return new Response(WIN1251_BYTES, { status: 200 });
+      }
+      if (u === 'https://www.subtitlecat.com/index.php?search=Naruto%20S01E01') return new Response(SC_SEARCH_HTML, { status: 200 });
+      if (u === 'https://www.subtitlecat.com/subs/1491/Naruto.S01E01.Enter.Naruto.Uzumaki.en.html') {
+        return new Response(SC_DETAIL_HTML, { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch,
+    store: {
+      get: async (k) => (stored.has(k) ? { [k]: stored.get(k) } : {}),
+      set: async (items) => {
+        for (const [k, v] of Object.entries(items)) stored.set(k, v);
+      },
+    },
+    loadSettings: async () => ({ ...DEFAULT_SETTINGS, languages: ['bg'] }),
+    saveSettings: async () => {},
+    now: () => 1_000_000,
+  };
+
+  const bgRes = await searchAll({ title: 'Naruto', season: 1, number: 1, languages: ['bg'] }, deps);
+  assert.ok(bgRes.ok);
+  assert.equal(bgRes.candidates[0].fileId, 'sunacs:/getentry.php?id=48573&ei=1');
+  assert.equal(bgRes.candidates[0].language, 'bg');
+  assert.equal(bgRes.candidates[1].fileId, 'sc:tx:bg:https://www.subtitlecat.com/subs/1491/Naruto.S01E01.Enter.Naruto.Uzumaki.en-orig.srt');
+
+  const dl = await downloadAny(bgRes.candidates[0].fileId, deps);
+  assert.deepEqual(dl, { ok: true, text: '1\n00:00:01,000 --> 00:00:02,000\nЗдравей\n' });
+
+  // Cached on second download, and skipped completely when Bulgarian is not requested:
+  const before = calls.length;
+  assert.deepEqual(await downloadAny(bgRes.candidates[0].fileId, deps), dl);
+  assert.equal(calls.length, before);
+
+  calls.length = 0;
+  await searchAll({ title: 'Naruto', season: 1, number: 1, languages: ['en'] }, deps);
+  assert.ok(!calls.some((u) => u.includes('subsunacs.net')));
 });
 
 const SC_SEARCH_HTML = `<table>

@@ -1,6 +1,6 @@
 /** Key-free SubtitleCat client with optional client-side Google Translate fallback when a requested language lacks a pre-built SRT. */
 import type { Cue } from '../core/cues.ts';
-import { normalize, releaseMatchesEpisode, type RawCandidate, type Wanted } from '../core/rank.ts';
+import { matchesTitlePrefix, releaseMatchesEpisode, type RawCandidate, type Wanted } from '../core/rank.ts';
 import { parseSrt, toSrt } from '../core/srt.ts';
 import type { DownloadResponse } from '../shared/bg-messages.ts';
 import { baseLang } from '../shared/languages.ts';
@@ -35,17 +35,6 @@ interface SearchHit {
   title: string;
   downloads: number;
   titleMatch: boolean;
-}
-
-/** Checks whether a release title begins with the wanted title (ignoring leading group tags like `[Group]`), followed by year/episode/delimiter. */
-function matchesTitlePrefix(release: string, wantedTitle: string): boolean {
-  const normWanted = normalize(wantedTitle);
-  if (!normWanted) return false;
-  const cleaned = release.replace(/^(?:\[[^\]]*\]|\([^)]*\)|[._\s-])+/g, '');
-  const normRelease = normalize(cleaned);
-  if (!normRelease.startsWith(normWanted)) return false;
-  const rest = normRelease.slice(normWanted.length).trim();
-  return /^(?:$|s\d{1,2}\s*e?\d|e\d|ep?\b|\d|us\b|uk\b)/.test(rest);
 }
 
 function parseSearchHits(html: string, wanted: Wanted): SearchHit[] {

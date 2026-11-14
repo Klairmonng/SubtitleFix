@@ -62,7 +62,7 @@ function stripNonEpisodeNoise(release: string, title?: string): string {
     .replace(/\[(?=[^\]]*[a-f])(?=[^\]]*\d)[0-9a-f]{8}\]/gi, ' ')
     .replace(/\b\d{3,4}x\d{3,4}\b/gi, ' ')
     .replace(/\b(?:\d{3,4}[pi]|4k|(?:8|10|12)bit|[xh]\.?26[45]|ddp?\d(?:\.\d)?|aac(?:\d(?:\.\d)?)?|\dch)\b/gi, ' ')
-    .replace(/(?<=\d)v\d+(?![a-z\d])/gi, ' ')
+    .replace(/(?<=\d)(?:v\d+|bg|eng?|rus?)(?![a-z\d])/gi, ' ')
     .replace(/(?<!\d)(?:19\d\d|20\d\d)(?!\d)/g, ' ')
     .replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g, ' ')
     .replace(/\b\d+\.\d+\b/g, ' ');
@@ -215,4 +215,15 @@ export function normalize(s: string): string {
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
+}
+
+/** True when a release title begins with `wantedTitle` (after optional leading `[group]` tags), followed by year/episode/delimiter. */
+export function matchesTitlePrefix(release: string, wantedTitle: string): boolean {
+  const normWanted = normalize(wantedTitle);
+  if (!normWanted) return false;
+  const cleaned = release.replace(/^(?:\[[^\]]*\]|\([^)]*\)|[._\s-])+/g, '');
+  const normRelease = normalize(cleaned);
+  if (!normRelease.startsWith(normWanted)) return false;
+  const rest = normRelease.slice(normWanted.length).trim();
+  return /^(?:$|s\d{1,2}\s*e?\d|e\d|ep?\b|\d|us\b|uk\b)/.test(rest);
 }

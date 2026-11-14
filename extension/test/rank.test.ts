@@ -129,6 +129,8 @@ test('episodes: drops candidates whose release names a different episode (e.g. a
   const wrongReleases = [
     '[52wy][Naruto][101][Chs_Cht][x264_aac][DVDRip][VFR][7A118F78]',
     '[HorribleSubs] Naruto Shippuuden 101v2 - 480p',
+    'Naruto (TV) 02bg.srt',
+    'Naruto (TV) 26-27bg.srt',
     'Naruto - 101',
     '[ANBU-AonE]_Naruto_94_[D12852D2]',
     'Naruto 022 - Chuunin Challenge, Rock Lee vs. Sasuke',
@@ -139,6 +141,7 @@ test('episodes: drops candidates whose release names a different episode (e.g. a
   const goodReleases = [
     'Naruto.S01E01.Enter.Naruto.Uzumaki',
     'Naruto 01',
+    'Naruto (TV) 01bg.srt',
     'Naruto.S01E001.WEBRip.Netflix',
     '[SOFCJ-Raws] Naruto - 001 (DVDRip 768x576 x264 10bit AC3)',
     'Naruto Episode 1 Seizoen 1',
