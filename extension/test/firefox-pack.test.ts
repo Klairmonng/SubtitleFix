@@ -34,6 +34,12 @@ test('resolveSigningConfig validates AMO credentials from env', () => {
 });
 
 test('packExtension builds a zip from dist with manifest.json at archive root and overwrites cleanly', async () => {
+  const manifest = JSON.parse(readFileSync('dist/manifest.json', 'utf8')) as {
+    content_scripts: { matches: string[] }[];
+  };
+  const allMatches = manifest.content_scripts.flatMap((cs) => cs.matches);
+  assert.ok(!allMatches.some((m) => m.includes('.amazon.')), `unexpected amazon match in: ${allMatches.join(', ')}`);
+
   const artifactsDir = mkdtempSync(join(tmpdir(), 'subfix-pack-'));
   try {
     await packExtension({ sourceDir: 'dist', artifactsDir });
