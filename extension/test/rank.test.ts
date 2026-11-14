@@ -80,7 +80,7 @@ test('drops machine/AI translations and multi-part uploads; each file once', () 
   ]);
 });
 
-test('episodes: matched by series title, other episodes dropped', () => {
+test('episodes: matched by series title, other episodes and other series dropped', () => {
   const ep = (season: number, episode: number, parent = 'The Boys') => ({ feature_details: { title: 'Pilot', movie_name: `"${parent}" Pilot`, parent_title: parent, season_number: season, episode_number: episode, year: 2019 } });
   const items = [
     item({ ...ep(1, 1), download_count: 10 }, 1),
@@ -90,6 +90,28 @@ test('episodes: matched by series title, other episodes dropped', () => {
   ];
   const wanted = { title: 'The Boys', season: 1, number: 1, languages: ['en'] };
   assert.deepEqual(rankCandidates(items, wanted).map((c) => c.fileId), [4, 1]);
+
+  // Different series (like Naruto: Shippuden when searching Naruto) are dropped even when 0 exact series match.
+  assert.deepEqual(
+    rankCandidates([item({ ...ep(1, 1, 'Naruto: Shippuden'), release: 'Naruto.Shippuuden.001' }, 5)], {
+      title: 'Naruto',
+      season: 1,
+      number: 1,
+      languages: ['bg'],
+    }),
+    [],
+  );
+
+  // A trailing release year in parent_title still matches.
+  assert.deepEqual(
+    rankCandidates([item({ ...ep(1, 1, 'The Flash (2014)'), release: 'The.Flash.S01E01' }, 6)], {
+      title: 'The Flash',
+      season: 1,
+      number: 1,
+      languages: ['en'],
+    }).map((c) => c.fileId),
+    [6],
+  );
 });
 
 test('scoreCandidates merges multiple sources, deduplicates releases preferring free/no-quota, and ranks uniformly', () => {
@@ -106,6 +128,7 @@ test('scoreCandidates merges multiple sources, deduplicates releases preferring 
 test('episodes: drops candidates whose release names a different episode (e.g. anime 101 mis-indexed as S01E01)', () => {
   const wrongReleases = [
     '[52wy][Naruto][101][Chs_Cht][x264_aac][DVDRip][VFR][7A118F78]',
+    '[HorribleSubs] Naruto Shippuuden 101v2 - 480p',
     'Naruto - 101',
     '[ANBU-AonE]_Naruto_94_[D12852D2]',
     'Naruto 022 - Chuunin Challenge, Rock Lee vs. Sasuke',

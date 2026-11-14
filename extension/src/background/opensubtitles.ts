@@ -1,5 +1,5 @@
 /** OpenSubtitles REST API v1 client: search, download, login, with a chrome.storage.local cache. */
-import { normalize, rankCandidates, type OsSubtitle, type RawCandidate, type Wanted } from '../core/rank.ts';
+import { scoreCandidates, toRawCandidates, type OsSubtitle, type RawCandidate, type Wanted } from '../core/rank.ts';
 import type { Candidate, DownloadResponse, LoginResponse, SearchResponse } from '../shared/bg-messages.ts';
 import type { Settings } from '../shared/settings.ts';
 import pkg from '../../package.json' with { type: 'json' };
@@ -25,7 +25,7 @@ export async function searchRaw(wanted: Wanted, deps: Deps): Promise<RawResult> 
   try {
     const episode = wanted.season !== undefined && wanted.number !== undefined;
     const which = episode ? `s${wanted.season}e${wanted.number}` : (wanted.year ?? '');
-    const key = `os-raw:${wanted.title.trim()}|${which}|${wanted.languages.join(',')}`.toLowerCase();
+    const key = `os-raw-v2:${wanted.title.trim()}|${which}|${wanted.languages.join(',')}`.toLowerCase();
     const cached = await cacheGet<RawCandidate[]>(deps, key, SEARCH_MAX_AGE_MS);
     if (cached) return { ok: true, items: cached };
 
@@ -54,25 +54,7 @@ export async function searchRaw(wanted: Wanted, deps: Deps): Promise<RawResult> 
       if (page >= Number(data.total_pages ?? 0)) break;
     }
 
-    const title = normalize(wanted.title);
-    const raw: RawCandidate[] = [];
-    for (const { attributes: a } of items) {
-      const file = a.files?.length === 1 ? a.files[0] : undefined;
-      if (!file || a.machine_translated || a.ai_translated) continue;
-      const f = a.feature_details ?? {};
-      if (episode && ((f.season_number ?? wanted.season) !== wanted.season || (f.episode_number ?? wanted.number) !== wanted.number)) continue;
-      raw.push({
-        fileId: file.file_id,
-        language: a.language ?? '',
-        release: a.release || file.file_name || '',
-        downloads: a.download_count,
-        trusted: a.from_trusted,
-        hearingImpaired: a.hearing_impaired,
-        titleMatch: (episode ? [f.parent_title] : [f.title, f.movie_name]).some((t) => t && normalize(t) === title),
-        year: f.year,
-        quotaLimited: true,
-      });
-    }
+    const raw = toRawCandidates(items, wanted);
     if (raw.length) await cachePut(deps, key, raw);
     return { ok: true, items: raw };
   } catch (e) {
@@ -85,27 +67,13 @@ export async function search(wanted: Wanted, deps: Deps): Promise<SearchResponse
   try {
     const episode = wanted.season !== undefined && wanted.number !== undefined;
     const which = episode ? `s${wanted.season}e${wanted.number}` : (wanted.year ?? '');
-    const key = `os-search:${wanted.title.trim()}|${which}|${wanted.languages.join(',')}`.toLowerCase();
+    const key = `os-search-v2:${wanted.title.trim()}|${which}|${wanted.languages.join(',')}`.toLowerCase();
     const cached = await cacheGet<Candidate[]>(deps, key, SEARCH_MAX_AGE_MS);
     if (cached) return { ok: true, candidates: cached };
 
     const res = await searchRaw(wanted, deps);
     if (!res.ok) return res;
-    // Re-score with rankCandidates semantics on RawCandidate -> Candidate.
-    const candidates = rankCandidates(
-      res.items.map((r) => ({
-        attributes: {
-          language: r.language,
-          download_count: r.downloads,
-          release: r.release,
-          from_trusted: r.trusted,
-          hearing_impaired: r.hearingImpaired,
-          feature_details: r.titleMatch ? { title: wanted.title, parent_title: wanted.title, year: r.year } : { year: r.year },
-          files: [{ file_id: Number(r.fileId) }],
-        },
-      })),
-      wanted,
-    );
+    const candidates = scoreCandidates(res.items, wanted);
     if (candidates.length) await cachePut(deps, key, candidates);
     return { ok: true, candidates };
   } catch (e) {

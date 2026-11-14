@@ -60,6 +60,7 @@ function stripNonEpisodeNoise(release: string, title?: string): string {
     .replace(/\[(?=[^\]]*[a-f])(?=[^\]]*\d)[0-9a-f]{8}\]/gi, ' ')
     .replace(/\b\d{3,4}x\d{3,4}\b/gi, ' ')
     .replace(/\b(?:\d{3,4}[pi]|4k|(?:8|10|12)bit|[xh]\.?26[45]|ddp?\d(?:\.\d)?|aac(?:\d(?:\.\d)?)?|\dch)\b/gi, ' ')
+    .replace(/(?<=\d)v\d+(?![a-z\d])/gi, ' ')
     .replace(/(?<!\d)(?:19\d\d|20\d\d)(?!\d)/g, ' ')
     .replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g, ' ')
     .replace(/\b\d+\.\d+\b/g, ' ');
@@ -166,9 +167,10 @@ export function scoreCandidates(items: RawCandidate[], wanted: Wanted): Candidat
 }
 
 /**
- * Turns OpenSubtitles REST v1 search results into ranked candidates from metadata only.
+ * Converts OpenSubtitles REST v1 search results into source-agnostic RawCandidates,
+ * dropping machine/AI translations, multi-part uploads, wrong episodes and mismatched series.
  */
-export function rankCandidates(items: OsSubtitle[], wanted: Wanted): Candidate[] {
+export function toRawCandidates(items: OsSubtitle[], wanted: Wanted): RawCandidate[] {
   const title = normalize(wanted.title);
   const episode = wanted.season !== undefined && wanted.number !== undefined;
   const raw: RawCandidate[] = [];
@@ -177,6 +179,9 @@ export function rankCandidates(items: OsSubtitle[], wanted: Wanted): Candidate[]
     if (!file || a.machine_translated || a.ai_translated) continue;
     const f = a.feature_details ?? {};
     if (episode && ((f.season_number ?? wanted.season) !== wanted.season || (f.episode_number ?? wanted.number) !== wanted.number)) continue;
+    const seriesName = f.parent_title?.replace(/\((?:19|20)\d{2}\)\s*$/, '');
+    const titleMatch = (episode ? [seriesName] : [f.title, f.movie_name]).some((t) => t && normalize(t) === title);
+    if (episode && f.parent_title && !titleMatch) continue;
     raw.push({
       fileId: file.file_id,
       language: a.language ?? '',
@@ -184,12 +189,19 @@ export function rankCandidates(items: OsSubtitle[], wanted: Wanted): Candidate[]
       downloads: a.download_count,
       trusted: a.from_trusted,
       hearingImpaired: a.hearing_impaired,
-      titleMatch: (episode ? [f.parent_title] : [f.title, f.movie_name]).some((t) => t && normalize(t) === title),
+      titleMatch,
       year: f.year,
       quotaLimited: true,
     });
   }
-  return scoreCandidates(raw, wanted);
+  return raw;
+}
+
+/**
+ * Turns OpenSubtitles REST v1 search results into ranked candidates from metadata only.
+ */
+export function rankCandidates(items: OsSubtitle[], wanted: Wanted): Candidate[] {
+  return scoreCandidates(toRawCandidates(items, wanted), wanted);
 }
 
 /** Lowercase letters and digits of any script, single spaces, no accents. */
