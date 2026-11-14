@@ -12,7 +12,7 @@ export async function searchAll(wanted: Wanted, deps: Deps): Promise<SearchRespo
   const episode = wanted.season !== undefined && wanted.number !== undefined;
   const which = episode ? `s${wanted.season}e${wanted.number}` : (wanted.year ?? '');
   const mode = settings.apiKey ? 'os+free' : 'free';
-  const key = `all-search:${wanted.title.trim()}|${which}|${wanted.languages.join(',')}|${mode}`.toLowerCase();
+  const key = `all-search-v2:${wanted.title.trim()}|${which}|${wanted.languages.join(',')}|${mode}`.toLowerCase();
   const cached = await cacheGet<Candidate[]>(deps, key, SEARCH_MAX_AGE_MS);
   if (cached) return { ok: true, candidates: cached };
 

@@ -123,6 +123,8 @@ function loaded(el: HTMLTrackElement): Promise<void> {
 export function genericSniffer(): Sniffer {
   /** Subtitle files the page fetched, by path. */
   const files = new Map<string, Track>();
+  /** Validated text of fetched subtitle files, by path, so load() avoids a duplicate network fetch. */
+  const bodies = new Map<string, string>();
   /** HLS subtitle renditions of the master playlists the page fetched, by media playlist path. */
   const renditions = new Map<string, Track>();
   /** The page's text tracks at the last look. */
@@ -204,6 +206,7 @@ export function genericSniffer(): Sniffer {
     const known = files.has(path);
     const track = fileTrack(url, format);
     files.set(path, track);
+    bodies.set(path, body);
     const found: Sniffed = { tracks: all(), ...shows(url) };
     if (!known) found.note = `Subtitle file ${path} (${format}, ${track.language})`;
     return found;
@@ -217,6 +220,8 @@ export function genericSniffer(): Sniffer {
     async load(track, fetchText) {
       if (track.url.startsWith(TEXT_TRACK)) return cuesOf(track.url);
       if (renditions.has(pathOf(track.url))) return (await loadWebVtt(track.url, fetchText)).text;
+      const cached = bodies.get(pathOf(track.url));
+      if (cached !== undefined) return cached;
       try {
         return await fetchText(track.url);
       } catch (err) {
@@ -271,34 +276,40 @@ export function genericSniffer(): Sniffer {
       }
       for (const video of document.querySelectorAll('video')) watch(video);
       look();
-      // What the page loaded before SubFix came, one at a time: a master playlist before its renditions' playlists.
+      // What the page loaded before SubFix came: direct subtitle files first, in parallel, then playlists.
       // The last file or rendition is the one shown, unless the browser shows a text track.
+      const queue = earlier();
+      if (!queue.length) return;
+      report({ ready: false });
       void (async () => {
         const last: { url?: string } = {};
-        for (const url of earlier()) {
-          const body = await pageFetch(url).then((r) => (r.ok ? r.text() : ''), () => '');
-          earlierUsed = last;
-          try {
-            const found = body ? read(url, body) : undefined;
-            if (found) report(found);
-          } catch {
-            // Not a playlist or file after all.
-          } finally {
-            earlierUsed = undefined;
+        try {
+          const fetched = await Promise.all(queue.map(async (url) => ({ url, body: await pageFetch(url).then((r) => (r.ok ? r.text() : ''), () => '') })));
+          for (const { url, body } of fetched) {
+            earlierUsed = last;
+            try {
+              const found = body ? read(url, body) : undefined;
+              if (found) report(found);
+            } catch {
+              // Not a playlist or file after all.
+            } finally {
+              earlierUsed = undefined;
+            }
           }
+        } finally {
+          report({ ...(last.url && !used ? { used: last.url } : {}), ready: true });
         }
-        if (last.url && !used) report({ used: last.url });
       })();
     },
   };
 }
 
-/** Playlists and subtitle files the page loaded (resource timing), in load order. */
+/** Subtitle files and playlists the page loaded (resource timing), files first in load order. */
 function earlier(): string[] {
   const urls = [...new Set(performance.getEntriesByType('resource').map((e) => e.name))];
   const playlists = urls.filter((u) => PLAYLIST.test(pathOf(u))).slice(0, MAX_EARLIER_PLAYLISTS);
   const files = urls.filter(isSubtitleUrl);
-  return [...playlists, ...(files.length <= MAX_EARLIER_FILES ? files : [])];
+  return [...(files.length <= MAX_EARLIER_FILES ? files : []), ...playlists];
 }
 
 export const sniffer: Sniffer = genericSniffer();

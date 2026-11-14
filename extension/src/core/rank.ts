@@ -41,7 +41,58 @@ export interface Wanted {
 /** Release-name tags, as whole words (Prime Video files are AMZN). */
 const AMAZON = /(?<![a-z\d])amzn(?![a-z\d])/i;
 const STREAMING = /(?<![a-z\d])(web[-. _]?(dl|rip)|nf|dsnp)(?![a-z\d])/i;
+const EXPLICIT_CJK_TAG = /(?<![a-z])(?:chs|cht|big5)(?![a-z])/i;
 const releaseKey = (language: string, release: string) => `${language.toLowerCase()}|${normalize(release)}`;
+
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Removes title numbers, codecs, resolutions, hashes, years and decimals before extracting episode numbers. */
+function stripNonEpisodeNoise(release: string, title?: string): string {
+  let s = release.replace(/\.(?:srt|vtt|ass|ssa|sub|txt|mp4|mkv|avi)$/i, '');
+  if (title) {
+    const clean = title.trim();
+    if (clean) {
+      const pattern = clean.split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(escapeRegex).join('[^\\p{L}\\p{N}]+');
+      if (pattern) s = s.replace(new RegExp(`(?<![\\p{L}\\p{N}])${pattern}(?![\\p{L}\\p{N}])`, 'giu'), ' ');
+    }
+  }
+  return s
+    .replace(/\[(?=[^\]]*[a-f])(?=[^\]]*\d)[0-9a-f]{8}\]/gi, ' ')
+    .replace(/\b\d{3,4}x\d{3,4}\b/gi, ' ')
+    .replace(/\b(?:\d{3,4}[pi]|4k|(?:8|10|12)bit|[xh]\.?26[45]|ddp?\d(?:\.\d)?|aac(?:\d(?:\.\d)?)?|\dch)\b/gi, ' ')
+    .replace(/(?<!\d)(?:19\d\d|20\d\d)(?!\d)/g, ' ')
+    .replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g, ' ')
+    .replace(/\b\d+\.\d+\b/g, ' ');
+}
+
+/**
+ * False when `release` explicitly identifies a different episode than `(season, number)`
+ * (e.g. anime absolute episode `101` mis-indexed as `S01E01`). Releases without contradicting numbers pass.
+ */
+export function releaseMatchesEpisode(release: string, season: number, number: number, title?: string): boolean {
+  if (!release.trim()) return true;
+  const s = stripNonEpisodeNoise(release, title);
+
+  const pairs: { s: number; from: number; to: number }[] = [];
+  for (const m of s.matchAll(/(?<![a-z\d])s(\d{1,2})\s*[.\-_ ]?\s*e(\d{1,4})(?:\s*[-e._ ]+\s*e?(\d{1,4}))?(?!\d)/gi)) {
+    const sn = Number(m[1]);
+    const e1 = Number(m[2]);
+    const e2 = m[3] ? Number(m[3]) : e1;
+    pairs.push({ s: sn, from: Math.min(e1, e2), to: Math.max(e1, e2) });
+  }
+  for (const m of s.matchAll(/(?<![a-z\d])(\d{1,2})x(\d{1,4})(?!\d)/gi)) {
+    pairs.push({ s: Number(m[1]), from: Number(m[2]), to: Number(m[2]) });
+  }
+  if (pairs.length) return pairs.some((p) => p.s === season && number >= p.from && number <= p.to);
+
+  if (season !== 1) return true;
+  const nums: number[] = [];
+  for (const m of s.matchAll(/(?:(?<![a-z\d])|(?:e|ep\.?\s*|episode\s*|episodul\s*))(\d{1,4})(?![a-z\d])/gi)) {
+    const n = Number(m[1]);
+    if (n > 0) nums.push(n);
+  }
+  return !nums.length || nums.includes(number);
+}
 
 /**
  * Scores, deduplicates and sorts candidates from any set of sources on metadata alone.
@@ -50,18 +101,22 @@ const releaseKey = (language: string, release: string) => `${language.toLowerCas
  */
 export function scoreCandidates(items: RawCandidate[], wanted: Wanted): Candidate[] {
   const languages = wanted.languages.map((l) => l.toLowerCase());
+  const episode = wanted.season !== undefined && wanted.number !== undefined;
+  const wantsChinese = languages.some((l) => l.startsWith('zh'));
   const seenIds = new Set<FileId>();
   const scored: { candidate: Candidate; titleMatch: boolean; hearingImpaired: boolean; quotaLimited: boolean }[] = [];
 
   for (const item of items) {
     if (seenIds.has(item.fileId)) continue;
     seenIds.add(item.fileId);
+    if (episode && !releaseMatchesEpisode(item.release, wanted.season!, wanted.number!, wanted.title)) continue;
     const place = languages.indexOf(item.language.toLowerCase());
     const rank =
       (wanted.year && item.year === wanted.year ? 500 : 0) +
       (place < 0 ? 0 : 100 * (languages.length - place)) +
       (AMAZON.test(item.release) ? 30 : STREAMING.test(item.release) ? 20 : 0) +
       (item.trusted ? 10 : 0) +
+      (!wantsChinese && EXPLICIT_CJK_TAG.test(item.release) ? -500 : 0) +
       5 * Math.log10((item.downloads ?? 0) + 1);
     scored.push({
       candidate: { fileId: item.fileId, language: item.language, release: item.release, rank },

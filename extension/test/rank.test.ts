@@ -102,3 +102,65 @@ test('scoreCandidates merges multiple sources, deduplicates releases preferring 
   const ranked = scoreCandidates(raw, { title: 'Naruto', season: 1, number: 1, languages: ['bg', 'en'] });
   assert.deepEqual(ranked.map((c) => c.fileId), ['os3:101', 'gestdown:1']);
 });
+
+test('episodes: drops candidates whose release names a different episode (e.g. anime 101 mis-indexed as S01E01)', () => {
+  const wrongReleases = [
+    '[52wy][Naruto][101][Chs_Cht][x264_aac][DVDRip][VFR][7A118F78]',
+    'Naruto - 101',
+    '[ANBU-AonE]_Naruto_94_[D12852D2]',
+    'Naruto 022 - Chuunin Challenge, Rock Lee vs. Sasuke',
+    '22. Naruto Shippuden - 074',
+    'Naruto.S02E01.WEB-DL',
+    'Naruto.2x01.HDTV',
+  ];
+  const goodReleases = [
+    'Naruto.S01E01.Enter.Naruto.Uzumaki',
+    'Naruto 01',
+    'Naruto.S01E001.WEBRip.Netflix',
+    '[SOFCJ-Raws] Naruto - 001 (DVDRip 768x576 x264 10bit AC3)',
+    'Naruto Episode 1 Seizoen 1',
+    'Naruto.E01E01.WS.VTV',
+    'Naruto',
+    '1.srt',
+  ];
+  const raw: RawCandidate[] = [
+    ...wrongReleases.map((release, i) => ({ fileId: `os3:bad${i}`, language: 'en', release, downloads: 5000, titleMatch: true })),
+    ...goodReleases.map((release, i) => ({ fileId: `os3:good${i}`, language: 'en', release, downloads: 10, titleMatch: true })),
+  ];
+  const ranked = scoreCandidates(raw, { title: 'Naruto', season: 1, number: 1, languages: ['en'] });
+  assert.deepEqual(
+    new Set(ranked.map((c) => c.fileId)),
+    new Set(goodReleases.map((_, i) => `os3:good${i}`)),
+  );
+
+  // Number inside the show title itself (like "Mob Psycho 100") does not trip episode matching.
+  const mob = scoreCandidates(
+    [
+      { fileId: 1, language: 'en', release: 'Mob.Psycho.100.01.720p', titleMatch: true },
+      { fileId: 2, language: 'en', release: 'Mob.Psycho.100.101.720p', titleMatch: true },
+    ],
+    { title: 'Mob Psycho 100', season: 1, number: 1, languages: ['en'] },
+  );
+  assert.deepEqual(mob.map((c) => c.fileId), [1]);
+
+  // Later seasons allow absolute episode numbering unless an explicit SxxEyy contradicts.
+  const s3 = scoreCandidates(
+    [
+      { fileId: 1, language: 'en', release: 'Naruto - 101', titleMatch: true },
+      { fileId: 2, language: 'en', release: 'Naruto.S02E01.WEB-DL', titleMatch: true },
+    ],
+    { title: 'Naruto', season: 3, number: 1, languages: ['en'] },
+  );
+  assert.deepEqual(s3.map((c) => c.fileId), [1]);
+});
+
+test('penalizes releases with explicit Chinese Chs/Cht tags when Chinese is not requested', () => {
+  const ranked = scoreCandidates(
+    [
+      { fileId: 1, language: 'en', release: '[52wy][Naruto][001][Chs_Cht][x264]', downloads: 90_000, titleMatch: true },
+      { fileId: 2, language: 'en', release: 'Naruto.001.DVDRip', downloads: 10, titleMatch: true },
+    ],
+    { title: 'Naruto', season: 1, number: 1, languages: ['en'] },
+  );
+  assert.deepEqual(ranked.map((c) => c.fileId), [2, 1]);
+});

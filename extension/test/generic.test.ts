@@ -92,10 +92,17 @@ test('read: each new file joins the list once, is the one shown, and is noted on
   assert.equal(second.used, 'https://cdn.example/fall.en.srt');
 });
 
-test('load: a file track is fetched as is', async () => {
+test('load: a file track is fetched as is, or reused from read() without fetching again', async () => {
   const sniffer = genericSniffer();
   const text = await sniffer.load!(fileTrack('https://cdn.example/fall.vtt', 'vtt'), async (url) => `got ${url}`);
   assert.equal(text, 'got https://cdn.example/fall.vtt');
+
+  const body = vtt(20);
+  sniffer.read('https://cdn.example/cached.vtt?token=1', body);
+  const reused = await sniffer.load!(fileTrack('https://cdn.example/cached.vtt?token=1', 'vtt'), async () => {
+    throw new Error('should not fetch again');
+  });
+  assert.equal(reused, body);
 });
 
 // --- Page world: cues a script added to a text track ---------------------------------------

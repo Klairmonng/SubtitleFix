@@ -92,10 +92,28 @@ async function readTrack(t: Track) {
 
 /** Why the last reference() found no track to sync to, when the site has one but it failed to load. */
 let referenceError: string | undefined;
+/** True while the page-world sniffer is still fetching tracks loaded before SubFix attached. */
+let scanningTracks = false;
+const scanWaiters: (() => void)[] = [];
+
+function waitForTracksScan(): Promise<void> {
+  if (!scanningTracks) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(done, 3000);
+    function done() {
+      clearTimeout(timer);
+      const i = scanWaiters.indexOf(done);
+      if (i >= 0) scanWaiters.splice(i, 1);
+      resolve();
+    }
+    scanWaiters.push(done);
+  });
+}
 
 /** The site's track to sync files to, or undefined if there is none that belongs to this video. */
 async function reference(duration: number): Promise<Reference | undefined> {
   referenceError = undefined;
+  if (!referenceTrack() && scanningTracks) await waitForTracksScan();
   const track = referenceTrack();
   if (!track) return undefined;
   let cues: Cue[];
@@ -355,6 +373,9 @@ window.addEventListener('message', (e: MessageEvent<HookMessage>) => {
       log(`${site.name} is showing ${t.name}; files sync to it.`);
       readTrack(t);
     }
+  } else if (m.type === 'tracks-scan') {
+    scanningTracks = !m.done;
+    if (m.done) scanWaiters.splice(0).forEach((fn) => fn());
   }
 });
 

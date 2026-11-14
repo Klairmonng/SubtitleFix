@@ -21,6 +21,8 @@ export interface Sniffed {
   used?: string;
   /** Logged to the console as `[SubFix] <note>`, to tune the adapter on the real site. */
   note?: string;
+  /** False while an initial track scan is still running; true once it finishes. */
+  ready?: boolean;
 }
 
 /**
