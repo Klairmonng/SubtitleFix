@@ -14,6 +14,8 @@ export type View =
       detail?: string;
       /** Show an "Open settings" button. */
       settings?: boolean;
+      /** Extra action button (e.g. show an unsynced fallback). */
+      action?: { label: string; run: () => void };
       /** Show the title form again, filled in with this. */
       retry?: TitleGuess;
     };
@@ -153,6 +155,7 @@ export class Card {
         ),
       );
       if (view.settings) parts.push(h('div', { className: 'action' }, h('button', { className: 'secondary', onclick: () => this.actions.openSettings() }, 'Open settings')));
+      if (view.action) parts.push(h('div', { className: 'action' }, h('button', { className: 'secondary', onclick: view.action.run }, view.action.label)));
       if (view.retry) parts.push(this.form(view.retry));
     }
     if (this.on) {

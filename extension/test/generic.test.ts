@@ -26,12 +26,20 @@ test('subtitle file URLs are wanted; other XML only with a subtitle word in its 
   ]) {
     assert.ok(isSubtitleUrl(url), url);
   }
-  for (const url of ['https://cdn.example/sitemap.xml', 'https://cdn.example/feed.xml', 'https://cdn.example/master.m3u8', 'https://cdn.example/vtt.js', 'https://cdn.example/x.srt.json']) {
+  for (const url of [
+    'https://cdn.example/sitemap.xml',
+    'https://cdn.example/feed.xml',
+    'https://cdn.example/master.m3u8',
+    'https://cdn.example/vtt.js',
+    'https://cdn.example/x.srt.json',
+    'https://cdn.example/preview/thumbnails.vtt',
+    'https://cdn.example/storyboard.vtt',
+  ]) {
     assert.ok(!isSubtitleUrl(url), url);
   }
 });
 
-test('whole subtitle files are recognised by their text; HLS segments, short pieces and other text are not', () => {
+test('whole subtitle files are recognised by their text; HLS segments, thumbnail sprites, short pieces and other text are not', () => {
   assert.equal(subtitleFormat(vtt(20)), 'vtt');
   assert.equal(subtitleFormat(`\uFEFF${vtt(20)}`), 'vtt');
   assert.equal(subtitleFormat(srt(20)), 'srt');
@@ -39,6 +47,10 @@ test('whole subtitle files are recognised by their text; HLS segments, short pie
   assert.equal(subtitleFormat(TTML), 'ttml');
   assert.equal(subtitleFormat('<tt:tt xmlns:tt="http://www.w3.org/ns/ttml"></tt:tt>'), 'ttml');
   assert.equal(subtitleFormat(vtt(20, 'WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:900000,LOCAL:00:00:00.000')), undefined);
+  const spriteVtt = `WEBVTT\n\n${Array.from({ length: 15 }, (_, i) => `${stamp(i * 5)} --> ${stamp(i * 5 + 5)}\nsprite.jpg#xywh=${i * 160},0,160,90`).join('\n\n')}\n`;
+  assert.equal(subtitleFormat(spriteVtt), undefined);
+  const thumbVtt = `WEBVTT\n\n${Array.from({ length: 15 }, (_, i) => `${stamp(i * 5)} --> ${stamp(i * 5 + 5)}\nhttps://cdn.example/thumbs/${i}.webp`).join('\n\n')}\n`;
+  assert.equal(subtitleFormat(thumbVtt), undefined);
   assert.equal(subtitleFormat(vtt(3)), undefined);
   assert.equal(subtitleFormat('<?xml version="1.0"?><urlset></urlset>'), undefined);
   assert.equal(subtitleFormat('{"subtitles": []}'), undefined);

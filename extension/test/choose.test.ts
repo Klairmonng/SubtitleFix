@@ -102,7 +102,9 @@ test('at most 3 new downloads; the next search goes on past file 3', async () =>
   const candidates = [1, 2, 3, 4, 5, 6, 7].map((id) => cand(id));
   const files = { 1: 'poor', 2: 'poor', 3: 'poor', 4: 'poor', 5: 'excellent', 6: 'good', 7: 'good' } as const;
   const first = await run({ candidates, files });
-  assert.deepEqual(first.outcome, { kind: 'no-fit', downloads: 3, untried: 4 });
+  assert.equal(first.outcome.kind, 'no-fit');
+  assert.equal(first.outcome.downloads, 3);
+  assert.equal(first.outcome.untried, 4);
   assert.deepEqual(ids(first.memory), [1, 2, 3]);
   const second = await run({ candidates, files, memory: first.memory });
   assert.deepEqual(second.calls, ['search', 'dl 4', 'dl 5']);
@@ -217,6 +219,13 @@ test('quota: skips remaining files from the same source, falls back to another s
   });
   assert.equal(shownId(r.outcome), 'os3:9');
   assert.deepEqual(r.calls, ['search', 'dl 1', 'dl os3:9']);
+});
+
+test('no-fit reports a valid-length poor fallback so the UI can still offer it unsynced', async () => {
+  const r = await run({ candidates: [cand(1), cand(2)], files: { 1: FILM + 500, 2: 'poor' } });
+  assert.equal(r.outcome.kind, 'no-fit');
+  assert.equal(r.outcome.fallback?.file.fileId, 2);
+  assert.equal(r.outcome.fallback?.cues.length, 20);
 });
 
 test('cancelled mid-way: nothing shown, what was learnt is kept', async () => {

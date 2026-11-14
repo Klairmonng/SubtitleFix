@@ -178,6 +178,7 @@ async function findSubtitles(guess: TitleGuess, only?: string) {
     const ref = await reference(duration);
     if (stale()) return;
     log(`${label}: searching ${languages.join('/')}${ref ? `, syncing to ${ref.track.name}` : `, no ${site.name} track to sync to`}`);
+    const refUrl = ref?.track.url ?? '';
     const outcome = await chooseFile(
       { year: guess.year, languages, duration },
       {
@@ -185,8 +186,13 @@ async function findSubtitles(guess: TitleGuess, only?: string) {
           send<SearchResponse>({ type: 'search', title: guess.title, year: guess.year, season: guess.season, number: guess.number, languages }).catch(failed),
         download: (fileId) => send<DownloadResponse>({ type: 'download', fileId }).catch(failed),
         sync: ref && ((cues) => sync(ref, cues)),
-        load: async () => ((await chrome.storage.local.get(key))[key] as Memory | undefined) ?? { misfits: [] },
-        save: (memory) => chrome.storage.local.set({ [key]: memory }),
+        load: async () => {
+          const m = (await chrome.storage.local.get(key))[key] as (Memory & { refUrl?: string }) | undefined;
+          if (!m) return { misfits: [] };
+          // Misfits stored against a different (or unrecorded) reference track must not block new tries.
+          return m.refUrl !== refUrl ? { ...m, misfits: [] } : m;
+        },
+        save: (memory) => chrome.storage.local.set({ [key]: { ...memory, refUrl } }),
         step: (s) => card.show(stepView(s, label)),
         log,
         stale,
@@ -228,13 +234,22 @@ function report(o: Outcome, guess: TitleGuess, settings: Settings, languages: st
     case 'quota':
       log(`${label}: download limit reached.`);
       return card.show(quotaView(settings, o.error));
-    case 'no-fit':
+    case 'no-fit': {
       log(`${label}: nothing fits; ${o.downloads} new download(s), ${o.untried} file(s) left to try.`);
+      const hint = guess.episode ? 'Another cut or episode? Check the title, season and episode.' : 'Another film or cut? Check the title and year.';
+      const action = o.fallback && {
+        label: 'Show anyway (unsynced)',
+        run: () => {
+          shownLanguage = o.fallback!.file.language;
+          display(o.fallback!.cues, o.fallback!.file.release, 'poor', settings, guess);
+        },
+      };
       return card.show(
         o.untried
-          ? { ...retry, tone: 'warn', text: 'No file fits this video yet.', detail: 'Search again to try the next files.' }
-          : { ...retry, tone: 'warn', text: 'No file found fits this video.', detail: 'Another film or cut? Check the title and year.' },
+          ? { ...retry, tone: 'warn', text: 'No file fits this video yet.', detail: 'Search again to try the next files.', action }
+          : { ...retry, tone: 'warn', text: 'No file found fits this video.', detail: hint, action },
       );
+    }
     case 'download-failed':
       return card.show({ ...retry, tone: 'error', text: 'Download failed', detail: o.error });
   }

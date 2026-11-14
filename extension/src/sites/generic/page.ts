@@ -7,8 +7,12 @@ import type { Track } from '../../page/messages.ts';
 import type { Sniffed, Sniffer } from '../types.ts';
 
 const FILE = /\.(vtt|webvtt|srt|ttml2?|dfxp|xml)$/i;
+/** Seek-preview / storyboard WebVTTs are not dialogue tracks. */
+const NON_SUBTITLE_VTT = /(?:^|\/)(?:thumb(?:nail)?s?|storyboard|preview|sprite)[^/]*\.vtt$/i;
 /** An .xml file is only read with one of these in its path. */
 const SUBTITLE_PATH = /sub|caption|\bcc\b|timedtext|\btt\b|ttml|dfxp/i;
+/** Image URL lines inside a seek-thumbnail VTT. */
+const IMAGE_LINE = /^[ \t]*\S+\.(?:jpe?g|png|webp|avif)(?:[?#]\S*)?[ \t]*$/gim;
 /** Prefix of the pseudo URL of a text track without a file of its own (its cues were added by a script). */
 const TEXT_TRACK = 'texttrack:';
 /** Text track kinds that hold dialogue. */
@@ -29,16 +33,20 @@ const pageFetch = globalThis.fetch.bind(globalThis);
 export function isSubtitleUrl(url: string): boolean {
   const path = pathOf(url);
   const ext = FILE.exec(path)?.[1].toLowerCase();
-  return ext !== undefined && (ext !== 'xml' || SUBTITLE_PATH.test(path));
+  return ext !== undefined && !NON_SUBTITLE_VTT.test(path) && (ext !== 'xml' || SUBTITLE_PATH.test(path));
 }
 
-/** The format of a whole subtitle file; undefined for anything else, e.g. a sitemap or an HLS segment. */
+/** The format of a whole subtitle file; undefined for anything else, e.g. a sitemap, thumbnail sprite VTT, or HLS segment. */
 export function subtitleFormat(body: string): 'vtt' | 'srt' | 'ttml' | undefined {
   const head = body.slice(0, 4000).replace(/^\uFEFF/, '');
   if (/<tt[\s>:]/.test(head)) return 'ttml';
   const lines = body.split('-->').length - 1;
   if (lines < MIN_LINES) return undefined;
-  if (/^WEBVTT/.test(head)) return /X-TIMESTAMP-MAP/.test(head) ? undefined : 'vtt';
+  if (/^WEBVTT/.test(head)) {
+    if (/X-TIMESTAMP-MAP/.test(head) || /#xywh=\d+,\d+,\d+,\d+/i.test(head)) return undefined;
+    if ((head.match(IMAGE_LINE)?.length ?? 0) >= 2) return undefined;
+    return 'vtt';
+  }
   if (/^\s*\d+[ \t]*\r?\n[ \t]*\d+:\d{2}:\d{2}[,.]\d{1,3}[ \t]*-->/.test(head)) return 'srt';
 }
 

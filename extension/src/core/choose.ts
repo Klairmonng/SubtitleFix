@@ -62,8 +62,8 @@ export type Outcome =
   | { kind: 'search-failed'; error: string }
   | { kind: 'no-results' }
   | { kind: 'quota'; error: string }
-  /** `untried`: candidates left for the next search. */
-  | { kind: 'no-fit'; downloads: number; untried: number }
+  /** `untried`: candidates left for the next search; `fallback`: first valid-length file that rated poor. */
+  | { kind: 'no-fit'; downloads: number; untried: number; fallback?: { file: FileRef; cues: Cue[] } }
   | { kind: 'download-failed'; error: string }
   | { kind: 'cancelled' };
 
@@ -94,7 +94,7 @@ function mismatch(c: FileRef, year: number | undefined, misfitReleases: Set<stri
 }
 
 type Attempt =
-  | { ok: true; cues: Cue[]; rating?: Rating; remaining?: number }
+  | { ok: true; cues: Cue[]; rating?: Rating; remaining?: number; rawCues: Cue[] }
   | { ok: false; error: string; quota?: boolean; misfit?: boolean };
 
 interface Found {
@@ -119,6 +119,7 @@ export async function chooseFile(wanted: Wanted, io: Io): Promise<Outcome> {
   /** Tried this time and fitting, but not well enough to stop at. */
   const passed: FileRef[] = [];
   let best: Found | undefined;
+  let fallback: { file: FileRef; cues: Cue[] } | undefined;
   const usable = memory.pick && languages.some((l) => l.toLowerCase() === memory.pick!.language.toLowerCase());
   let kept = usable ? memory.pick : undefined;
   let downloads = 0;
@@ -133,7 +134,7 @@ export async function chooseFile(wanted: Wanted, io: Io): Promise<Outcome> {
     const wrong = lengthMismatch(cues, duration);
     io.log(`  ${cues.length} lines${wrong ? `, rejected: ${wrong}` : ''}`);
     if (wrong) return { ok: false, error: wrong, misfit: true };
-    return { ok: true, remaining: d.remaining, ...(io.sync ? io.sync(cues) : { cues }) };
+    return { ok: true, remaining: d.remaining, rawCues: cues, ...(io.sync ? io.sync(cues) : { cues }) };
   }
 
   const shown = (found: Found): Outcome => ({ kind: 'shown', file: found.file, ...found.attempt, downloads });
@@ -205,12 +206,15 @@ export async function chooseFile(wanted: Wanted, io: Io): Promise<Outcome> {
       } else if (a.rating === 'uncertain') {
         best ??= { file: c, attempt: a };
         passed.push(c);
-      } else misfits.push(c);
+      } else {
+        fallback ??= { file: c, cues: a.rawCues };
+        misfits.push(c);
+      }
     }
     if (best) return shown(best);
     if (quota) return { kind: 'quota', error: quota };
     if (error && !checked) return { kind: 'download-failed', error };
-    return { kind: 'no-fit', downloads, untried: fresh.slice(next).filter((c) => !cantFit(c)).length };
+    return { kind: 'no-fit', downloads, untried: fresh.slice(next).filter((c) => !cantFit(c)).length, ...(fallback && { fallback }) };
   }
 
   try {
