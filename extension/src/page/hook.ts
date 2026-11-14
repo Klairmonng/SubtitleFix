@@ -25,6 +25,7 @@ function report(found: Sniffed, endpoint: string) {
     post({ source: 'subfix-hook', type: 'tracks', tracks: found.tracks, endpoint });
   }
   if (found.used) post({ source: 'subfix-hook', type: 'track-used', url: found.used });
+  if (found.ready !== undefined) post({ source: 'subfix-hook', type: 'tracks-scan', done: found.ready });
 }
 
 function inspect(endpoint: string, body: string) {

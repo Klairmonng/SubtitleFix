@@ -7,8 +7,12 @@ import type { Track } from '../../page/messages.ts';
 import type { Sniffed, Sniffer } from '../types.ts';
 
 const FILE = /\.(vtt|webvtt|srt|ttml2?|dfxp|xml)$/i;
+/** Seek-preview / storyboard WebVTTs are not dialogue tracks. */
+const NON_SUBTITLE_VTT = /(?:^|\/)(?:thumb(?:nail)?s?|storyboard|preview|sprite)[^/]*\.vtt$/i;
 /** An .xml file is only read with one of these in its path. */
 const SUBTITLE_PATH = /sub|caption|\bcc\b|timedtext|\btt\b|ttml|dfxp/i;
+/** Image URL lines inside a seek-thumbnail VTT. */
+const IMAGE_LINE = /^[ \t]*\S+\.(?:jpe?g|png|webp|avif)(?:[?#]\S*)?[ \t]*$/gim;
 /** Prefix of the pseudo URL of a text track without a file of its own (its cues were added by a script). */
 const TEXT_TRACK = 'texttrack:';
 /** Text track kinds that hold dialogue. */
@@ -29,16 +33,20 @@ const pageFetch = globalThis.fetch.bind(globalThis);
 export function isSubtitleUrl(url: string): boolean {
   const path = pathOf(url);
   const ext = FILE.exec(path)?.[1].toLowerCase();
-  return ext !== undefined && (ext !== 'xml' || SUBTITLE_PATH.test(path));
+  return ext !== undefined && !NON_SUBTITLE_VTT.test(path) && (ext !== 'xml' || SUBTITLE_PATH.test(path));
 }
 
-/** The format of a whole subtitle file; undefined for anything else, e.g. a sitemap or an HLS segment. */
+/** The format of a whole subtitle file; undefined for anything else, e.g. a sitemap, thumbnail sprite VTT, or HLS segment. */
 export function subtitleFormat(body: string): 'vtt' | 'srt' | 'ttml' | undefined {
   const head = body.slice(0, 4000).replace(/^\uFEFF/, '');
   if (/<tt[\s>:]/.test(head)) return 'ttml';
   const lines = body.split('-->').length - 1;
   if (lines < MIN_LINES) return undefined;
-  if (/^WEBVTT/.test(head)) return /X-TIMESTAMP-MAP/.test(head) ? undefined : 'vtt';
+  if (/^WEBVTT/.test(head)) {
+    if (/X-TIMESTAMP-MAP/.test(head) || /#xywh=\d+,\d+,\d+,\d+/i.test(head)) return undefined;
+    if ((head.match(IMAGE_LINE)?.length ?? 0) >= 2) return undefined;
+    return 'vtt';
+  }
   if (/^\s*\d+[ \t]*\r?\n[ \t]*\d+:\d{2}:\d{2}[,.]\d{1,3}[ \t]*-->/.test(head)) return 'srt';
 }
 
@@ -115,6 +123,8 @@ function loaded(el: HTMLTrackElement): Promise<void> {
 export function genericSniffer(): Sniffer {
   /** Subtitle files the page fetched, by path. */
   const files = new Map<string, Track>();
+  /** Validated text of fetched subtitle files, by path, so load() avoids a duplicate network fetch. */
+  const bodies = new Map<string, string>();
   /** HLS subtitle renditions of the master playlists the page fetched, by media playlist path. */
   const renditions = new Map<string, Track>();
   /** The page's text tracks at the last look. */
@@ -196,6 +206,7 @@ export function genericSniffer(): Sniffer {
     const known = files.has(path);
     const track = fileTrack(url, format);
     files.set(path, track);
+    bodies.set(path, body);
     const found: Sniffed = { tracks: all(), ...shows(url) };
     if (!known) found.note = `Subtitle file ${path} (${format}, ${track.language})`;
     return found;
@@ -209,6 +220,8 @@ export function genericSniffer(): Sniffer {
     async load(track, fetchText) {
       if (track.url.startsWith(TEXT_TRACK)) return cuesOf(track.url);
       if (renditions.has(pathOf(track.url))) return (await loadWebVtt(track.url, fetchText)).text;
+      const cached = bodies.get(pathOf(track.url));
+      if (cached !== undefined) return cached;
       try {
         return await fetchText(track.url);
       } catch (err) {
@@ -263,34 +276,40 @@ export function genericSniffer(): Sniffer {
       }
       for (const video of document.querySelectorAll('video')) watch(video);
       look();
-      // What the page loaded before SubFix came, one at a time: a master playlist before its renditions' playlists.
+      // What the page loaded before SubFix came: direct subtitle files first, in parallel, then playlists.
       // The last file or rendition is the one shown, unless the browser shows a text track.
+      const queue = earlier();
+      if (!queue.length) return;
+      report({ ready: false });
       void (async () => {
         const last: { url?: string } = {};
-        for (const url of earlier()) {
-          const body = await pageFetch(url).then((r) => (r.ok ? r.text() : ''), () => '');
-          earlierUsed = last;
-          try {
-            const found = body ? read(url, body) : undefined;
-            if (found) report(found);
-          } catch {
-            // Not a playlist or file after all.
-          } finally {
-            earlierUsed = undefined;
+        try {
+          const fetched = await Promise.all(queue.map(async (url) => ({ url, body: await pageFetch(url).then((r) => (r.ok ? r.text() : ''), () => '') })));
+          for (const { url, body } of fetched) {
+            earlierUsed = last;
+            try {
+              const found = body ? read(url, body) : undefined;
+              if (found) report(found);
+            } catch {
+              // Not a playlist or file after all.
+            } finally {
+              earlierUsed = undefined;
+            }
           }
+        } finally {
+          report({ ...(last.url && !used ? { used: last.url } : {}), ready: true });
         }
-        if (last.url && !used) report({ used: last.url });
       })();
     },
   };
 }
 
-/** Playlists and subtitle files the page loaded (resource timing), in load order. */
+/** Subtitle files and playlists the page loaded (resource timing), files first in load order. */
 function earlier(): string[] {
   const urls = [...new Set(performance.getEntriesByType('resource').map((e) => e.name))];
   const playlists = urls.filter((u) => PLAYLIST.test(pathOf(u))).slice(0, MAX_EARLIER_PLAYLISTS);
   const files = urls.filter(isSubtitleUrl);
-  return [...playlists, ...(files.length <= MAX_EARLIER_FILES ? files : [])];
+  return [...(files.length <= MAX_EARLIER_FILES ? files : []), ...playlists];
 }
 
 export const sniffer: Sniffer = genericSniffer();

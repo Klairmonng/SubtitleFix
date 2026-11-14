@@ -84,7 +84,7 @@ $('grant').addEventListener('click', () => {
 $('settings').addEventListener('submit', async (e) => {
   e.preventDefault();
   await save();
-  saved.textContent = apiKey.value.trim() ? 'Saved.' : 'Saved. Add an API key to search for subtitles.';
+  saved.textContent = 'Saved.';
 });
 
 $('login').addEventListener('submit', async (e) => {

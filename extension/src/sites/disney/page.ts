@@ -9,7 +9,7 @@
 // - Titles come from DmcVideo (older API) or the explore API's playerExperience responses.
 import { formatTime } from '../../core/cues.ts';
 import { isMasterPlaylist, loadWebVtt, mediaSegments, renditionTrack, subtitleRenditions } from '../../core/hls.ts';
-import { parseTitle, toYear } from '../../core/title.ts';
+import { episodeCode, episodeNumbers, parseTitle, seriesGuess, toYear } from '../../core/title.ts';
 import type { Track } from '../../page/messages.ts';
 import type { Sniffed, Sniffer, TitleGuess } from '../types.ts';
 
@@ -22,9 +22,6 @@ const CONTENT = /\/DmcVideo\/|\/playerExperience\//i;
  * sooner: then the player is loading them all, and the segments it fetches tell which one shows.
  */
 const PRELOAD_MS = 2000;
-/** "S1:E3", "T1:E3": an episode label. */
-const EPISODE = /\p{L}\d+\s*:\s*\p{L}\d+/u;
-
 const path = (url: string) => url.split(/[?#]/)[0];
 
 type Json = Record<string, unknown>;
@@ -43,11 +40,11 @@ function find(node: unknown, match: (o: Json, key: string) => boolean, key = '')
   return undefined;
 }
 
-
-function guess(raw: unknown, episode: boolean, year?: unknown): TitleGuess | undefined {
+/** `episode`: the season and episode number, when known (else undefined for a film). */
+function guess(raw: unknown, episode: { season?: unknown; number?: unknown } | undefined, year?: unknown): TitleGuess | undefined {
   const parsed = typeof raw === 'string' ? parseTitle(raw) : undefined;
   if (!parsed) return undefined;
-  if (episode) return { title: parsed.title, episode: true };
+  if (episode) return seriesGuess(parsed.title, episode.season, episode.number);
   const y = parsed.year ?? toYear(year);
   return y === undefined ? { title: parsed.title } : { title: parsed.title, year: y };
 }
@@ -59,21 +56,24 @@ function guess(raw: unknown, episode: boolean, year?: unknown): TitleGuess | und
 export function contentTitle(json: unknown): TitleGuess | undefined {
   const dmc = find(json, (o) => typeof o.programType === 'string' && isObject(o.text));
   if (dmc) {
-    const episode = /episode/i.test(String(dmc.programType));
+    const episode = /episode/i.test(String(dmc.programType)) ? { season: dmc.seasonSequenceNumber, number: dmc.episodeSequenceNumber } : undefined;
     const full = dig(dmc, 'text', 'title', 'full');
     const raw = (episode && dig(full, 'series', 'default', 'content')) || dig(full, 'program', 'default', 'content');
     return guess(raw, episode, dig(dmc, 'releases', '0', 'releaseYear'));
   }
   const player = find(json, (o, key) => key === 'playerExperience' && typeof o.title === 'string');
   if (player) {
-    const episode = EPISODE.test(String(player.subtitle ?? '')) || 'episodeNumber' in player || 'seasonNumber' in player;
+    const label = episodeNumbers(String(player.subtitle ?? ''));
+    const numbered = 'episodeNumber' in player || 'seasonNumber' in player;
+    const episode = label ?? (numbered ? { season: player.seasonNumber, number: player.episodeNumber } : undefined);
     return guess(player.title, episode, player.releaseYear);
   }
   return undefined;
 }
 
 const describeTrack = (t: Track) => `${t.language} ${t.name}${t.kind === 'subtitle' ? '' : ` (${t.kind})`}`;
-const describeTitle = (g: TitleGuess) => `${g.title}${g.year ? ` (${g.year})` : ''}${g.episode ? ', episode' : ''}`;
+const describeTitle = (g: TitleGuess) =>
+  `${g.title}${g.year ? ` (${g.year})` : ''}${g.episode ? `, episode${g.season && g.number ? ` ${episodeCode(g.season, g.number)}` : ''}` : ''}`;
 
 /** A Disney+ sniffer, with its own state. */
 export function disneySniffer(): Sniffer {

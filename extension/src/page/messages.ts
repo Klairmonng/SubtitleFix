@@ -17,6 +17,7 @@ export type HookMessage =
   | { source: 'subfix-hook'; type: 'title'; guess: TitleGuess }
   /** The player itself fetched this track: it is the one the site is showing. */
   | { source: 'subfix-hook'; type: 'track-used'; url: string }
+  | { source: 'subfix-hook'; type: 'tracks-scan'; done: boolean }
   | { source: 'subfix-hook'; type: 'loaded'; id: number; text?: string; error?: string };
 
 export type ContentMessage = { source: 'subfix-content'; type: 'load'; id: number; track: Track };

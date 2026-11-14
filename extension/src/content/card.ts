@@ -1,3 +1,4 @@
+import { episodeCode } from '../core/title.ts';
 import { languageName } from '../shared/languages.ts';
 import { createHost, keepMounted } from './mount.ts';
 import type { TitleGuess } from '../sites/types.ts';
@@ -13,6 +14,8 @@ export type View =
       detail?: string;
       /** Show an "Open settings" button. */
       settings?: boolean;
+      /** Extra action button (e.g. show an unsynced fallback). */
+      action?: { label: string; run: () => void };
       /** Show the title form again, filled in with this. */
       retry?: TitleGuess;
     };
@@ -27,7 +30,8 @@ interface CardActions {
   closed(): void;
 }
 
-export const titleText = (g: TitleGuess) => (g.year ? `${g.title} (${g.year})` : g.title);
+export const titleText = (g: TitleGuess) =>
+  g.season && g.number ? `${g.title} ${episodeCode(g.season, g.number)}` : g.year ? `${g.title} (${g.year})` : g.title;
 
 function h<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -57,7 +61,7 @@ const CSS = `
   .action { margin-top: 10px; }
   input { box-sizing: border-box; background: #2c2c2e; border: 1px solid #48484a; border-radius: 6px;
           color: #fff; font: inherit; padding: 4px 8px; }
-  input[name=title] { width: 100%; } input[name=year] { width: 80px; }
+  input[name=title] { width: 100%; } input[name=year], input[name=season] { width: 72px; } input[name=episode] { width: 64px; }
   .status { display: flex; gap: 8px; }
   .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; }
   .busy { background: #8e8e93; animation: pulse .8s infinite alternate; }
@@ -142,7 +146,7 @@ export class Card {
         ),
       );
     } else if (view.kind === 'form') {
-      parts.push(h('p', { className: 'q' }, 'Which film is this?'), this.form(view.guess, true));
+      parts.push(h('p', { className: 'q' }, view.guess?.episode ? 'Which episode is this?' : 'Which film is this?'), this.form(view.guess, true));
     } else {
       parts.push(
         h('div', { className: 'status' },
@@ -151,6 +155,7 @@ export class Card {
         ),
       );
       if (view.settings) parts.push(h('div', { className: 'action' }, h('button', { className: 'secondary', onclick: () => this.actions.openSettings() }, 'Open settings')));
+      if (view.action) parts.push(h('div', { className: 'action' }, h('button', { className: 'secondary', onclick: view.action.run }, view.action.label)));
       if (view.retry) parts.push(this.form(view.retry));
     }
     if (this.on) {
@@ -166,17 +171,31 @@ export class Card {
     this.main.replaceChildren(...parts);
   }
 
+  /** Title and year for a film; with a season and episode, that episode of the series named. */
   private form(guess?: TitleGuess, focus = false): HTMLFormElement {
     const title = h('input', { name: 'title', placeholder: 'Title', value: guess?.title ?? '' });
     const year = h('input', { name: 'year', type: 'number', placeholder: 'Year', min: '1900', max: '2100', value: guess?.year ? String(guess.year) : '' });
-    const form = h('form', {}, title, year, h('button', { className: 'primary', type: 'submit' }, 'Search'));
+    const season = h('input', { name: 'season', type: 'number', placeholder: 'Season', min: '1', value: guess?.season ? String(guess.season) : '' });
+    const episode = h('input', { name: 'episode', type: 'number', placeholder: 'Ep.', min: '1', value: guess?.number ? String(guess.number) : '' });
+    const form = h('form', {}, title, year, season, episode, h('button', { className: 'primary', type: 'submit' }, 'Search'));
+    /** The first field still needed, if any. */
+    const missing = () =>
+      !title.value.trim() ? title
+      : !season.value && !episode.value && !guess?.episode ? undefined
+      : !(Number(season.value) >= 1) && !(Number(episode.value) >= 1) ? season
+      : !(Number(episode.value) >= 1) ? episode
+      : season.value && !(Number(season.value) >= 1) ? season
+      : undefined;
     form.addEventListener('submit', (e) => {
       e.preventDefault();
+      const field = missing();
+      if (field) return field.focus();
+      const name = title.value.trim();
       const y = Number(year.value);
-      if (title.value.trim()) this.actions.search({ title: title.value.trim(), year: y >= 1900 && y <= 2100 ? y : undefined });
-      else title.focus();
+      if (season.value || episode.value) this.actions.search({ title: name, episode: true, season: Number(season.value) || 1, number: Number(episode.value) });
+      else this.actions.search({ title: name, year: y >= 1900 && y <= 2100 ? y : undefined });
     });
-    if (focus) requestAnimationFrame(() => title.select());
+    if (focus) requestAnimationFrame(() => (missing() ?? title).select());
     return form;
   }
 }

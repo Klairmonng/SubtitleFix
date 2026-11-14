@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from 'playwright';
 import { formatTime } from '../../src/core/cues.ts';
-import { REF, VIDEO, cardShows, click, confirm, launch, logs, openPage, osCalls, overlayLine, resetStorage, seek, stamp, toggle, until } from './helpers.ts';
+import { REF, VIDEO, cardShows, click, confirm, launch, logs, openPage, osCalls, osQueries, overlayLine, resetStorage, seek, stamp, until } from './helpers.ts';
 
 const DISNEY = 'https://www.disneyplus.com';
 const CDN = 'https://vod-mock.media.dssott.com/ps01/disney';
@@ -167,11 +167,10 @@ test('a player that fetches only the playlist it shows: that rendition is the re
   assert.equal(hits.get('/r/nl.m3u8'), 1);
 });
 
-test('episode: the series is named and the card says episodes are not supported yet', async () => {
+test('episode: the series, season and episode are named, and that episode is searched', async () => {
   await resetStorage();
   const page = await openDisney('episode');
-  assert.ok(logs.some((l) => l.includes('Disney+ title: The Mandalorian, episode')), logs.join('\n'));
-  await toggle();
-  assert.match(await cardShows(page, 'aren’t supported'), /Series episodes aren’t supported yet The Mandalorian is a series/);
-  assert.equal(await osCalls(), '');
+  assert.ok(logs.some((l) => l.includes('Disney+ title: The Mandalorian, episode S01E01')), logs.join('\n'));
+  assert.match(await confirm(page, 'Is this The Mandalorian S01E01?'), /In time · excellent/);
+  assert.match((await osQueries())[0], /episode_number=1&.*query=the\+mandalorian&season_number=1&type=episode$/);
 });

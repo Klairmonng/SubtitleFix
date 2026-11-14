@@ -4,8 +4,11 @@ import type { Track } from '../page/messages.ts';
 export interface TitleGuess {
   title: string;
   year?: number;
-  /** A series episode (`title` is the series'): the search covers films only. */
+  /** A series episode (`title` is the series'). */
   episode?: boolean;
+  /** The episode's season and number, when known: an episode search needs both. */
+  season?: number;
+  number?: number;
 }
 
 /** What one network response says. */
@@ -18,6 +21,8 @@ export interface Sniffed {
   used?: string;
   /** Logged to the console as `[SubFix] <note>`, to tune the adapter on the real site. */
   note?: string;
+  /** False while an initial track scan is still running; true once it finishes. */
+  ready?: boolean;
 }
 
 /**

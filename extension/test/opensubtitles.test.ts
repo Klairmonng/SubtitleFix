@@ -97,6 +97,20 @@ test('search reads at most 2 pages, sorted lowercase params and headers, drops m
   assert.deepEqual(res.candidates.map((c) => c.fileId).sort(), [11, 20, 21]);
 });
 
+test('episode search: series title, season and episode numbers, no year; cached per episode', async () => {
+  const { env, deps } = setup(() => [200, { total_pages: 1, data: [result(1)] }]);
+  const episode = { title: 'The Boys', season: 1, number: 3, languages: ['en'] };
+  assert.ok((await search(episode, deps)).ok);
+  assert.equal(
+    env.calls[0].url,
+    'https://api.opensubtitles.com/api/v1/subtitles?ai_translated=exclude&episode_number=3&languages=en&page=1&query=the+boys&season_number=1&type=episode',
+  );
+  await search(episode, deps);
+  assert.equal(env.calls.length, 1, 'cached');
+  await search({ ...episode, number: 4 }, deps);
+  assert.equal(env.calls.length, 2, 'another episode is another search');
+});
+
 test('search stops at the last page; a failing second page keeps the first', async () => {
   const one = setup(() => [200, { total_pages: 1, data: [result(1)] }]);
   assert.ok((await search(FALL, one.deps)).ok);

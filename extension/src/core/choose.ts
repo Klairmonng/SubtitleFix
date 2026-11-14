@@ -2,7 +2,7 @@
  * Which OpenSubtitles file to show for a title: the decision logic behind the card's search.
  * Search, download, sync and storage are injected, so this runs (and is tested) without a browser.
  */
-import type { Candidate, DownloadResponse, SearchResponse } from '../shared/bg-messages.ts';
+import type { Candidate, DownloadResponse, FileId, SearchResponse } from '../shared/bg-messages.ts';
 import { type Cue, formatTime } from './cues.ts';
 import { parseSrt } from './srt.ts';
 import type { Rating } from './sync.ts';
@@ -17,6 +17,9 @@ const SPARE = 120;
 const STRETCH = 25 / (24000 / 1001);
 
 export type FileRef = Pick<Candidate, 'fileId' | 'language' | 'release'>;
+
+/** Source prefix of a FileId ('os' for numeric OpenSubtitles REST v1 IDs, else the prefix before ':'). */
+const sourceOf = (fileId: FileId): string => (typeof fileId === 'number' ? 'os' : fileId.split(':')[0]);
 
 /** Kept per title between searches. */
 export interface Memory {
@@ -36,7 +39,7 @@ interface Wanted {
 
 export interface Io {
   search(): Promise<SearchResponse>;
-  download(fileId: number): Promise<DownloadResponse>;
+  download(fileId: FileId): Promise<DownloadResponse>;
   /** Fits cues to Prime's track; absent when there is no track, and files are shown as they are. */
   sync?: (cues: Cue[]) => { cues: Cue[]; rating: Rating };
   load(): Promise<Memory>;
@@ -59,8 +62,8 @@ export type Outcome =
   | { kind: 'search-failed'; error: string }
   | { kind: 'no-results' }
   | { kind: 'quota'; error: string }
-  /** `untried`: candidates left for the next search. */
-  | { kind: 'no-fit'; downloads: number; untried: number }
+  /** `untried`: candidates left for the next search; `fallback`: first valid-length file that rated poor. */
+  | { kind: 'no-fit'; downloads: number; untried: number; fallback?: { file: FileRef; cues: Cue[] } }
   | { kind: 'download-failed'; error: string }
   | { kind: 'cancelled' };
 
@@ -91,7 +94,7 @@ function mismatch(c: FileRef, year: number | undefined, misfitReleases: Set<stri
 }
 
 type Attempt =
-  | { ok: true; cues: Cue[]; rating?: Rating; remaining?: number }
+  | { ok: true; cues: Cue[]; rating?: Rating; remaining?: number; rawCues: Cue[] }
   | { ok: false; error: string; quota?: boolean; misfit?: boolean };
 
 interface Found {
@@ -116,6 +119,7 @@ export async function chooseFile(wanted: Wanted, io: Io): Promise<Outcome> {
   /** Tried this time and fitting, but not well enough to stop at. */
   const passed: FileRef[] = [];
   let best: Found | undefined;
+  let fallback: { file: FileRef; cues: Cue[] } | undefined;
   const usable = memory.pick && languages.some((l) => l.toLowerCase() === memory.pick!.language.toLowerCase());
   let kept = usable ? memory.pick : undefined;
   let downloads = 0;
@@ -130,7 +134,7 @@ export async function chooseFile(wanted: Wanted, io: Io): Promise<Outcome> {
     const wrong = lengthMismatch(cues, duration);
     io.log(`  ${cues.length} lines${wrong ? `, rejected: ${wrong}` : ''}`);
     if (wrong) return { ok: false, error: wrong, misfit: true };
-    return { ok: true, remaining: d.remaining, ...(io.sync ? io.sync(cues) : { cues }) };
+    return { ok: true, remaining: d.remaining, rawCues: cues, ...(io.sync ? io.sync(cues) : { cues }) };
   }
 
   const shown = (found: Found): Outcome => ({ kind: 'shown', file: found.file, ...found.attempt, downloads });
@@ -164,6 +168,7 @@ export async function chooseFile(wanted: Wanted, io: Io): Promise<Outcome> {
     const fresh = [...res.candidates].sort((a, b) => b.rank - a.rank).filter((c) => !known.has(c.fileId));
     io.log(`${res.candidates.length} files found, ${fresh.length} not tried before`);
     if (!res.candidates.length) return { kind: 'no-results' };
+    const quotaSources = new Set<string>();
     const cantFit = (c: FileRef) => mismatch(c, wanted.year, new Set([...misfits, ...passed].map((f) => norm(f.release)).filter(Boolean)));
     const total = Math.min(MAX_DOWNLOADS, fresh.length);
     let quota = '';
@@ -172,6 +177,7 @@ export async function chooseFile(wanted: Wanted, io: Io): Promise<Outcome> {
     let next = 0;
     while (next < fresh.length && downloads < MAX_DOWNLOADS) {
       const c = fresh[next++];
+      if (quotaSources.has(sourceOf(c.fileId))) continue;
       const why = cantFit(c);
       if (why) {
         io.log(`Skip ${c.release}: ${why}`);
@@ -184,7 +190,9 @@ export async function chooseFile(wanted: Wanted, io: Io): Promise<Outcome> {
       if (io.stale()) return CANCELLED;
       if (!a.ok && a.quota) {
         quota = a.error;
-        break;
+        quotaSources.add(sourceOf(c.fileId));
+        downloads--;
+        continue;
       }
       if (!a.ok && !a.misfit) {
         error = a.error;
@@ -198,12 +206,15 @@ export async function chooseFile(wanted: Wanted, io: Io): Promise<Outcome> {
       } else if (a.rating === 'uncertain') {
         best ??= { file: c, attempt: a };
         passed.push(c);
-      } else misfits.push(c);
+      } else {
+        fallback ??= { file: c, cues: a.rawCues };
+        misfits.push(c);
+      }
     }
     if (best) return shown(best);
     if (quota) return { kind: 'quota', error: quota };
     if (error && !checked) return { kind: 'download-failed', error };
-    return { kind: 'no-fit', downloads, untried: fresh.slice(next).filter((c) => !cantFit(c)).length };
+    return { kind: 'no-fit', downloads, untried: fresh.slice(next).filter((c) => !cantFit(c)).length, ...(fallback && { fallback }) };
   }
 
   try {

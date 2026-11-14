@@ -36,3 +36,14 @@ export function parseSrt(text: string): Cue[] {
   }
   return sortCues(cues);
 }
+
+function srtTime(s: number): string {
+  const ms = Math.max(0, Math.round(s * 1000));
+  const pad = (n: number, w = 2) => String(n).padStart(w, '0');
+  return `${pad(Math.floor(ms / 3_600_000))}:${pad(Math.floor(ms / 60_000) % 60)}:${pad(Math.floor(ms / 1000) % 60)},${pad(ms % 1000, 3)}`;
+}
+
+/** Formats cues back into standard UTF-8 SubRip (.srt) text. */
+export function toSrt(cues: readonly Cue[]): string {
+  return cues.map((c, i) => `${i + 1}\n${srtTime(c.start)} --> ${srtTime(c.end)}\n${c.text}`).join('\n\n') + (cues.length ? '\n' : '');
+}

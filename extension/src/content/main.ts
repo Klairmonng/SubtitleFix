@@ -92,10 +92,28 @@ async function readTrack(t: Track) {
 
 /** Why the last reference() found no track to sync to, when the site has one but it failed to load. */
 let referenceError: string | undefined;
+/** True while the page-world sniffer is still fetching tracks loaded before SubFix attached. */
+let scanningTracks = false;
+const scanWaiters: (() => void)[] = [];
+
+function waitForTracksScan(): Promise<void> {
+  if (!scanningTracks) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(done, 3000);
+    function done() {
+      clearTimeout(timer);
+      const i = scanWaiters.indexOf(done);
+      if (i >= 0) scanWaiters.splice(i, 1);
+      resolve();
+    }
+    scanWaiters.push(done);
+  });
+}
 
 /** The site's track to sync files to, or undefined if there is none that belongs to this video. */
 async function reference(duration: number): Promise<Reference | undefined> {
   referenceError = undefined;
+  if (!referenceTrack() && scanningTracks) await waitForTracksScan();
   const track = referenceTrack();
   if (!track) return undefined;
   let cues: Cue[];
@@ -156,7 +174,10 @@ async function send<R>(req: BgRequest): Promise<R> {
 }
 
 const failed = (e: unknown) => ({ ok: false as const, error: String(e) });
-const memoryKey = (g: TitleGuess) => `title:${g.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')}|${g.year ?? ''}`;
+const memoryKey = (g: TitleGuess) =>
+  `title:${g.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')}|${g.episode ? `s${g.season}e${g.number}` : (g.year ?? '')}`;
+/** An episode needs its season and number to be searched. */
+const searchable = (g: TitleGuess) => !g.episode || (g.season !== undefined && g.number !== undefined);
 
 /** Search, try files and show the first that fits (see chooseFile), reporting progress on the card. `only`: this language instead of the user's. */
 async function findSubtitles(guess: TitleGuess, only?: string) {
@@ -167,9 +188,7 @@ async function findSubtitles(guess: TitleGuess, only?: string) {
   try {
     const settings = await loadSettings();
     if (stale()) return;
-    if (!settings.apiKey) return card.show(NO_KEY);
-    const playing = guess.episode ? guess : guessTitle();
-    if (playing?.episode) return card.show(episodeView(playing));
+    if (!searchable(guess)) return card.show({ kind: 'form', guess });
     const label = titleText(guess);
     const key = memoryKey(guess);
     const languages = only ? [only] : settings.languages;
@@ -177,14 +196,21 @@ async function findSubtitles(guess: TitleGuess, only?: string) {
     const ref = await reference(duration);
     if (stale()) return;
     log(`${label}: searching ${languages.join('/')}${ref ? `, syncing to ${ref.track.name}` : `, no ${site.name} track to sync to`}`);
+    const refUrl = ref?.track.url ?? '';
     const outcome = await chooseFile(
       { year: guess.year, languages, duration },
       {
-        search: () => send<SearchResponse>({ type: 'search', title: guess.title, year: guess.year, languages }).catch(failed),
+        search: () =>
+          send<SearchResponse>({ type: 'search', title: guess.title, year: guess.year, season: guess.season, number: guess.number, languages }).catch(failed),
         download: (fileId) => send<DownloadResponse>({ type: 'download', fileId }).catch(failed),
         sync: ref && ((cues) => sync(ref, cues)),
-        load: async () => ((await chrome.storage.local.get(key))[key] as Memory | undefined) ?? { misfits: [] },
-        save: (memory) => chrome.storage.local.set({ [key]: memory }),
+        load: async () => {
+          const m = (await chrome.storage.local.get(key))[key] as (Memory & { refUrl?: string }) | undefined;
+          if (!m) return { misfits: [] };
+          // Misfits stored against a different (or unrecorded) reference track must not block new tries.
+          return m.refUrl !== refUrl ? { ...m, misfits: [] } : m;
+        },
+        save: (memory) => chrome.storage.local.set({ [key]: { ...memory, refUrl } }),
         step: (s) => card.show(stepView(s, label)),
         log,
         stale,
@@ -226,29 +252,25 @@ function report(o: Outcome, guess: TitleGuess, settings: Settings, languages: st
     case 'quota':
       log(`${label}: download limit reached.`);
       return card.show(quotaView(settings, o.error));
-    case 'no-fit':
+    case 'no-fit': {
       log(`${label}: nothing fits; ${o.downloads} new download(s), ${o.untried} file(s) left to try.`);
+      const hint = guess.episode ? 'Another cut or episode? Check the title, season and episode.' : 'Another film or cut? Check the title and year.';
+      const action = o.fallback && {
+        label: 'Show anyway (unsynced)',
+        run: () => {
+          shownLanguage = o.fallback!.file.language;
+          display(o.fallback!.cues, o.fallback!.file.release, 'poor', settings, guess);
+        },
+      };
       return card.show(
         o.untried
-          ? { ...retry, tone: 'warn', text: 'No file fits this video yet.', detail: 'Search again to try the next files.' }
-          : { ...retry, tone: 'warn', text: 'No file found fits this video.', detail: 'Another film or cut? Check the title and year.' },
+          ? { ...retry, tone: 'warn', text: 'No file fits this video yet.', detail: 'Search again to try the next files.', action }
+          : { ...retry, tone: 'warn', text: 'No file found fits this video.', detail: hint, action },
       );
+    }
     case 'download-failed':
       return card.show({ ...retry, tone: 'error', text: 'Download failed', detail: o.error });
   }
-}
-
-const NO_KEY: View = {
-  kind: 'status',
-  tone: 'warn',
-  text: 'Add your OpenSubtitles API key',
-  detail: 'SubFix searches OpenSubtitles with your own free key.',
-  settings: true,
-};
-
-function episodeView(guess: TitleGuess): View {
-  const detail = `${guess.title} is a series. SubFix only finds subtitles for films so far; Load file… still works.`;
-  return { kind: 'status', tone: 'warn', text: 'Series episodes aren’t supported yet', detail };
 }
 
 /** `message`: OpenSubtitles' own words, e.g. when the limit resets. */
@@ -309,12 +331,11 @@ function openSettings() {
   chrome.runtime.sendMessage({ type: 'open-options' } satisfies BgRequest).catch(() => {});
 }
 
-/** The first question: the API key if missing, else "Is this <title>?" (or the title form). */
+/** The first question: "Is this <title>?" (or the title form). */
 async function start() {
-  const settings = await loadSettings();
   if (busy || card.on) return;
   const guess = guessTitle();
-  card.show(!settings.apiKey ? NO_KEY : guess?.episode ? episodeView(guess) : guess ? { kind: 'ask', guess } : { kind: 'form' });
+  card.show(guess && searchable(guess) ? { kind: 'ask', guess } : { kind: 'form', guess });
 }
 
 /** Another title's tracks: drop what belongs to the last one. */
@@ -352,6 +373,9 @@ window.addEventListener('message', (e: MessageEvent<HookMessage>) => {
       log(`${site.name} is showing ${t.name}; files sync to it.`);
       readTrack(t);
     }
+  } else if (m.type === 'tracks-scan') {
+    scanningTracks = !m.done;
+    if (m.done) scanWaiters.splice(0).forEach((fn) => fn());
   }
 });
 
@@ -398,6 +422,4 @@ chrome.storage.onChanged.addListener((changes, area) => {
       card.show(card.view);
     }
   });
-  // The API key was just saved in the options page: move on to the title question.
-  if (card.isOpen && card.view === NO_KEY) void start();
 });

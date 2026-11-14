@@ -26,12 +26,20 @@ test('subtitle file URLs are wanted; other XML only with a subtitle word in its 
   ]) {
     assert.ok(isSubtitleUrl(url), url);
   }
-  for (const url of ['https://cdn.example/sitemap.xml', 'https://cdn.example/feed.xml', 'https://cdn.example/master.m3u8', 'https://cdn.example/vtt.js', 'https://cdn.example/x.srt.json']) {
+  for (const url of [
+    'https://cdn.example/sitemap.xml',
+    'https://cdn.example/feed.xml',
+    'https://cdn.example/master.m3u8',
+    'https://cdn.example/vtt.js',
+    'https://cdn.example/x.srt.json',
+    'https://cdn.example/preview/thumbnails.vtt',
+    'https://cdn.example/storyboard.vtt',
+  ]) {
     assert.ok(!isSubtitleUrl(url), url);
   }
 });
 
-test('whole subtitle files are recognised by their text; HLS segments, short pieces and other text are not', () => {
+test('whole subtitle files are recognised by their text; HLS segments, thumbnail sprites, short pieces and other text are not', () => {
   assert.equal(subtitleFormat(vtt(20)), 'vtt');
   assert.equal(subtitleFormat(`\uFEFF${vtt(20)}`), 'vtt');
   assert.equal(subtitleFormat(srt(20)), 'srt');
@@ -39,6 +47,10 @@ test('whole subtitle files are recognised by their text; HLS segments, short pie
   assert.equal(subtitleFormat(TTML), 'ttml');
   assert.equal(subtitleFormat('<tt:tt xmlns:tt="http://www.w3.org/ns/ttml"></tt:tt>'), 'ttml');
   assert.equal(subtitleFormat(vtt(20, 'WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:900000,LOCAL:00:00:00.000')), undefined);
+  const spriteVtt = `WEBVTT\n\n${Array.from({ length: 15 }, (_, i) => `${stamp(i * 5)} --> ${stamp(i * 5 + 5)}\nsprite.jpg#xywh=${i * 160},0,160,90`).join('\n\n')}\n`;
+  assert.equal(subtitleFormat(spriteVtt), undefined);
+  const thumbVtt = `WEBVTT\n\n${Array.from({ length: 15 }, (_, i) => `${stamp(i * 5)} --> ${stamp(i * 5 + 5)}\nhttps://cdn.example/thumbs/${i}.webp`).join('\n\n')}\n`;
+  assert.equal(subtitleFormat(thumbVtt), undefined);
   assert.equal(subtitleFormat(vtt(3)), undefined);
   assert.equal(subtitleFormat('<?xml version="1.0"?><urlset></urlset>'), undefined);
   assert.equal(subtitleFormat('{"subtitles": []}'), undefined);
@@ -80,10 +92,17 @@ test('read: each new file joins the list once, is the one shown, and is noted on
   assert.equal(second.used, 'https://cdn.example/fall.en.srt');
 });
 
-test('load: a file track is fetched as is', async () => {
+test('load: a file track is fetched as is, or reused from read() without fetching again', async () => {
   const sniffer = genericSniffer();
   const text = await sniffer.load!(fileTrack('https://cdn.example/fall.vtt', 'vtt'), async (url) => `got ${url}`);
   assert.equal(text, 'got https://cdn.example/fall.vtt');
+
+  const body = vtt(20);
+  sniffer.read('https://cdn.example/cached.vtt?token=1', body);
+  const reused = await sniffer.load!(fileTrack('https://cdn.example/cached.vtt?token=1', 'vtt'), async () => {
+    throw new Error('should not fetch again');
+  });
+  assert.equal(reused, body);
 });
 
 // --- Page world: cues a script added to a text track ---------------------------------------
@@ -155,10 +174,16 @@ test('the part of a page title that names the film', () => {
   assert.equal(filmTitle('Watch Dogs'), 'Watch Dogs');
   assert.equal(filmTitle('Free Guy (2021)'), 'Free Guy (2021)');
   assert.equal(filmTitle('Fall — Mock Movies'), 'Fall');
+  assert.equal(filmTitle('Watch Naruto Episode 1 English Subbed at Gogoanime'), 'Naruto Episode 1');
+  assert.equal(filmTitle('Watch One Piece Episode 1050 English Dubbed on HiAnime'), 'One Piece Episode 1050');
+  assert.equal(filmTitle('Watch Naruto Episode 1 at Gogoanime'), 'Naruto Episode 1');
+  assert.equal(filmTitle('Attack on Titan Ep. 5 Online Free'), 'Attack on Titan Ep. 5');
+  assert.equal(filmTitle('Night at the Museum'), 'Night at the Museum');
 });
 
 test('title guess: the first source that has one, with a year from a later source for the same film', () => {
   assert.deepEqual(bestGuess(['Fall (2022) | Mock Movies']), { title: 'Fall', year: 2022 });
+  assert.deepEqual(bestGuess(['Watch Naruto Episode 1 English Subbed at Gogoanime']), { title: 'Naruto', episode: true, season: 1, number: 1 });
   assert.deepEqual(bestGuess([undefined, 'Fall', 'Fall (2022) | Mock Movies']), { title: 'Fall', year: 2022 });
   assert.deepEqual(bestGuess(['Fall', 'Other (2020)']), { title: 'Fall' });
   assert.deepEqual(bestGuess(['Fall (2022)'], { title: 'Sniffed', year: 2001 }), { title: 'Sniffed', year: 2001 });

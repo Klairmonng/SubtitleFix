@@ -84,7 +84,7 @@ means no subtitle online matches your version of the video.
 
 The extension finds subtitles in your language on OpenSubtitles and syncs them to Prime Video's
 own subtitle timing, so they show over the video in time, and Prime's subtitles are hidden. This
-works on primevideo.com and Prime Video on Amazon sites, for films (not series episodes yet).
+works on primevideo.com and Prime Video on Amazon sites, for films and series episodes.
 
 ### Install
 
@@ -103,9 +103,12 @@ load it yourself.
 4. **Load it into your browser:**
    - **Chrome or Edge:** go to `chrome://extensions` (Edge: `edge://extensions`), turn on
      *Developer mode*, click *Load unpacked*, and pick the `extension/dist` folder.
-   - **Firefox (140 or newer):** go to `about:debugging#/runtime/this-firefox`, click
-     *Load Temporary Add-on…*, and pick `extension/dist/manifest.json`. Firefox removes it when it
-     restarts, so repeat this step after each restart.
+   - **Firefox (140 or newer) — permanent install (`.xpi`):**
+     1. Create free Mozilla Add-ons API keys at [addons.mozilla.org/developers/addon/api/key](https://addons.mozilla.org/developers/addon/api/key/) and set `WEB_EXT_API_KEY` and `WEB_EXT_API_SECRET` in `.env` (see `.env.example`).
+     2. In `extension`, run `npm run sign:firefox`. This signs an unlisted build and writes `extension/web-ext-artifacts/*.xpi`.
+     3. Open `about:addons` → gear icon → *Install Add-on From File…* and pick that `.xpi`. (For Firefox Developer Edition / Nightly / ESR with `xpinstall.signatures.required` set to `false` in `about:config`, `npm run pack` builds an unsigned `.zip` you can install directly the same way.)
+   - **Firefox — quick temporary test:** go to `about:debugging#/runtime/this-firefox`, click
+     *Load Temporary Add-on…*, and pick `extension/dist/manifest.json`. Firefox removes temporary add-ons when it restarts.
 5. **Pin it.** Click the puzzle-piece icon in the toolbar and pin SubFix.
 
 To update, download the new code, run `npm run build` again, and click *Reload* on SubFix in

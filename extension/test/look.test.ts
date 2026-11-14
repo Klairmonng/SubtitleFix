@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LANGUAGES, languageName } from '../src/shared/languages.ts';
+import { LANGUAGES, baseLang, iso639_2Codes, languageName, matchRequestedLanguage } from '../src/shared/languages.ts';
 import { DEFAULT_LOOK, hotkey, layout } from '../src/shared/look.ts';
 
 test('languages: any OpenSubtitles language, Bulgarian included, each with a name and listed once', () => {
@@ -9,6 +9,23 @@ test('languages: any OpenSubtitles language, Bulgarian included, each with a nam
   assert.equal(languageName('bg'), 'Bulgarian');
   assert.equal(languageName('zh-TW'), 'Chinese (traditional)');
   for (const code of LANGUAGES) assert.notEqual(languageName(code), code, code);
+});
+
+test('languages: every language maps to ISO-639-2 codes and matches provider codes back', () => {
+  for (const code of LANGUAGES) {
+    const codes = iso639_2Codes(code);
+    assert.ok(codes.length >= 1, code);
+    for (const c of codes) assert.match(c, /^[a-z]{3}$/, `${code} -> ${c}`);
+    assert.equal(matchRequestedLanguage(codes[0], [code]), code, `${code} <-> ${codes[0]}`);
+  }
+  assert.equal(matchRequestedLanguage('bul', ['en', 'bg']), 'bg');
+  assert.equal(matchRequestedLanguage('nld', ['nl']), 'nl');
+  assert.equal(matchRequestedLanguage('dut', ['nl']), 'nl');
+  assert.equal(matchRequestedLanguage('pob', ['pt-PT', 'pt-BR']), 'pt-BR');
+  assert.equal(matchRequestedLanguage('por', ['pt-PT', 'pt-BR']), 'pt-PT');
+  assert.equal(matchRequestedLanguage('fre', ['bg']), undefined);
+  assert.equal(baseLang('pt-BR'), 'pt');
+  assert.equal(baseLang('bg'), 'bg');
 });
 
 test('layout: size scales with the video height and the setting', () => {

@@ -1,10 +1,15 @@
 /** Cleaning of movie titles scraped from streaming pages. Pure: no DOM. */
 
-/** A cleaned title and its release year, when one was found. `episode`: a series episode, `title` is the series'. */
+/**
+ * A cleaned title and its release year, when one was found. `episode`: a series episode, `title` is the series';
+ * `season` and `number` are the episode's, when found.
+ */
 interface ParsedTitle {
   title: string;
   year?: number;
   episode?: boolean;
+  season?: number;
+  number?: number;
 }
 
 const SITE = String.raw`(?:Amazon\.[a-z.]+|(?:Amazon )?Prime Video|Netflix|Disney\+|YouTube)`;
@@ -21,16 +26,55 @@ const TRAILING_GROUP = /^(.*\S)\s*([(\[])([^()\[\]]*)[)\]]$/;
 /** Content of a "(...)" group that is a format or language tag: "(4K UHD)", "(OmU)", "(Dutch Subtitled)". */
 const FORMAT_TAG = /\b(?:4K|UHD|HD|SD|HDR|OV|OmU|OmeU|dt|dubbed|subbed|subtitled|subtitles?|audio|ondertiteld)\b/i;
 const YEAR = /^(?:19|20)\d{2}$/;
+/**
+ * An episode label: "S01E02", "S1 E3", "1x02", "Season 1, Episode 2", Disney+'s "S1:E3" / "T1:E3" (any letters,
+ * a colon between), or standalone "Episode 1" / "Ep. 1" (season defaults to 1). Not inside a word or number,
+ * so "4x4", "Se7en", "E1", and Roman-numeral "Episode IV" stay titles.
+ */
+const EPISODE_LABEL = new RegExp(
+  String.raw`(?<![\p{L}\p{N}])(?:` +
+    String.raw`S(\d{1,2})[ .]?E(\d{1,3})|\p{L}(\d{1,2})\s*:\s*\p{L}(\d{1,3})|(\d{1,2})x(\d{2,3})|season\s*(\d{1,2})\W{0,3}episode\s*(\d{1,3})|(?:ep\.?|episode)\s*(\d{1,4})` +
+    String.raw`)(?![\p{L}\p{N}])`,
+  'iu',
+);
+
+/** Season and episode number from an episode label in `text`, or undefined. Standalone "Episode N" defaults to season 1. */
+export function episodeNumbers(text: string): { season: number; number: number } | undefined {
+  const m = text.match(EPISODE_LABEL);
+  if (!m) return undefined;
+  if (m[9]) return { season: 1, number: Number(m[9]) };
+  const [season, number] = m.slice(1, 9).filter(Boolean).map(Number);
+  return { season, number };
+}
+
+/** "S01E03". */
+export const episodeCode = (season: number, number: number) => `S${String(season).padStart(2, '0')}E${String(number).padStart(2, '0')}`;
+
+const count = (v: unknown) => (Number.isInteger(Number(v)) && Number(v) > 0 ? Number(v) : undefined);
+
+/** A series episode guess; season and number are kept when they are positive whole numbers. */
+export function seriesGuess(title: string, season?: unknown, number?: unknown): ParsedTitle {
+  const s = count(season);
+  const n = count(number);
+  return { title, episode: true, ...(s && { season: s }), ...(n && { number: n }) };
+}
 
 /**
  * Cleans a page or player title for searching: drops site prefixes and suffixes,
  * watch verbs and format tags, and reads a trailing "(2022)" as the year.
+ * With an episode label ("Show S01E02 Name"), the text before it is the series: no year, no episode name.
  * Undefined when nothing but site text is left.
  */
 export function parseTitle(raw: string): ParsedTitle | undefined {
   let s = raw.replace(/\s+/g, ' ').trim().replace(SITE_PREFIX, '');
   // Verbs are only dropped next to a "| Prime Video"-style site marker, so "Prime Video: Watch Dogs" survives.
   if (SITE_SUFFIX.test(s)) s = s.replace(SITE_SUFFIX, '').replace(WATCH_PREFIX, '').replace(WATCH_SUFFIX, '');
+  const label = s.match(EPISODE_LABEL);
+  if (label) {
+    const series = parseTitle(s.slice(0, label.index));
+    const { season, number } = episodeNumbers(label[0])!;
+    return series && seriesGuess(series.title, season, number);
+  }
   let year: number | undefined;
   for (let m = s.match(TRAILING_GROUP); m; m = s.match(TRAILING_GROUP)) {
     if (YEAR.test(m[3])) year ??= Number(m[3]);
@@ -57,15 +101,17 @@ const kind = (e: Record<string, unknown>) => `${e.type} ${e.entityType}`;
 
 /**
  * The title from the catalog entries in Prime's playback resources: the title played first,
- * then (for episodes) its season and series. Episodes give the series title (else their own) and no year.
+ * then (for episodes) its season and series. Episodes give the series title (else their own), no year, and
+ * `episodeNumber` and `seasonNumber` (on the episode, or the season entry) when there.
  */
 export function catalogGuess(entries: readonly Record<string, unknown>[]): ParsedTitle | undefined {
   const [main, ...ancestors] = entries;
   if (!main) return undefined;
   if (/episode/i.test(kind(main))) {
     const series = ancestors.find((e) => /show|series/i.test(kind(e)));
+    const season = main.seasonNumber ?? ancestors.find((e) => /season/i.test(kind(e)))?.seasonNumber;
     const parsed = parseTitle(String((series ?? main).title));
-    return parsed && { title: parsed.title, episode: true };
+    return parsed && seriesGuess(parsed.title, season, main.episodeNumber);
   }
   const parsed = parseTitle(String(main.title));
   if (!parsed) return undefined;

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from 'playwright';
 import {
-  REF, VIDEO, WRONG, cardShows, click, confirm, launch, logs, openPage, osCalls, overlayLine, resetStorage, seek, toggle, until,
+  REF, VIDEO, WRONG, cardShows, click, confirm, launch, logs, openPage, osCalls, osQueries, overlayLine, resetStorage, seek, toggle, until,
 } from './helpers.ts';
 
 const NETFLIX = 'https://www.netflix.com';
@@ -60,7 +60,7 @@ const manifest = (id: string) => ({
 const METADATA: Record<string, object> = {
   [FILM]: { version: '2.1', video: { id: Number(FILM), title: 'Fall', type: 'movie', year: 2022 } },
   [API]: { version: '2.1', video: { id: Number(API), title: 'Fall', type: 'movie', year: 2022 } },
-  [EPISODE]: { version: '2.1', video: { id: 81000300, title: 'The Crown', type: 'show', currentEpisode: Number(EPISODE), seasons: [{ episodes: [{ id: Number(EPISODE) }] }] } },
+  [EPISODE]: { version: '2.1', video: { id: 81000300, title: 'The Crown', type: 'show', currentEpisode: Number(EPISODE), seasons: [{ seq: 2, episodes: [{ id: Number(EPISODE), seq: 5 }] }] } },
 };
 
 // The watch page: the tab title is just "Netflix". The player loads metadata, then the manifest (parsed with
@@ -158,12 +158,11 @@ test('the player API names the track Netflix shows when the player doesn’t fet
   assert.ok(logs.some((l) => /synced to Nederlands in \d+ ms: excellent/.test(l)), logs.join('\n'));
 });
 
-test('series episode: no search, the card says episodes are not supported yet', async () => {
+test('series episode: the show, season and episode are asked about, and that episode is searched', async () => {
   await resetStorage();
   const page = await openWatch(EPISODE, `Netflix manifest ${EPISODE}`);
-  await toggle();
-  assert.match(await cardShows(page, 'aren’t supported'), /Series episodes aren’t supported yet The Crown is a series/);
-  assert.equal(await osCalls(), '');
+  assert.match(await confirm(page, 'Is this The Crown S02E05?'), /In time · excellent/);
+  assert.match((await osQueries())[0], /episode_number=5&.*season_number=2&type=episode$/);
 });
 
 test('no metadata: the title comes from the player’s title bar', async () => {
