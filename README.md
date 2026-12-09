@@ -1,93 +1,148 @@
 # SubFix – subtitles that fit
 
-SubFix finds subtitles in your language and fixes their timing to the movie's actual audio, so
-you don't have to download, test and shift subtitles by hand. It saves the fixed file next to
-the video, so VLC, Windows Media Player / Films & TV, mpv, MPC-HC, IINA, Kodi, Plex and
-Jellyfin load it automatically.
+SubFix gets you subtitles in your language that are in time with what you're watching. It comes
+in two parts:
 
-## What it fixes
+- **Desktop app**, for video files on your computer. It finds subtitles and fixes their timing to
+  the movie's audio.
+- **Browser extension**, for Prime Video in Chrome, Edge or Firefox. It takes a subtitle file you
+  load and puts it in time over the video. It's still in development and not on the extension
+  stores yet.
 
-| Problem you see while watching | What SubFix does |
+## Desktop app
+
+### What it fixes
+
+| Problem you see | What SubFix does |
 |---|---|
 | Subtitles are always a few seconds early or late | Finds the exact shift |
-| They start fine but drift further off as the movie goes on | Detects the frame-rate mismatch (23.976 / 24 / 25 fps) and stretches the timing |
-| They're fine, then suddenly off after a certain scene | Detects a different cut (added or removed scenes, ad breaks) and corrects each part separately |
-| Wrong subtitle file (another version or another movie) | Scores how well each file matches the speech, and tries the next download |
+| They drift further off as the movie goes on | Fixes the frame-rate mismatch (23.976 / 24 / 25 fps) |
+| They're fine, then suddenly off after a scene | Finds the different cut and corrects each part separately |
+| Wrong subtitle file (another version or movie) | Notices the bad fit and tries the next download |
 | Garbled characters (Ã¤ instead of ä) | Saves everything as clean UTF-8 |
 | Ads like "Subtitles by … www…" | Removes them |
 
-**How it works:** SubFix listens to the movie's soundtrack and maps where people speak, down to
-1/100 s. It then lines up the subtitle file against that map. This works for any spoken
-language and subtitle language, because it matches *when* people speak, not *what* they say. The
-map is cached, so a second run on the same video takes a few seconds.
+SubFix listens to the soundtrack and maps where people speak, then lines the subtitles up with
+that map. This works for any language, because it matches *when* people speak, not *what* they
+say.
 
-**Where subtitles come from (in this order):**
-1. A subtitle track already inside the video file, in your language.
-2. A subtitle file next to the video (for example `Movie.srt`, `Movie.de.srt`, `Subs/German.srt`).
-3. Subtitle sites: OpenSubtitles.com, Podnapisi, Addic7ed/Gestdown (TV), TVsubtitles, BSPlayer and others.
-   If the first download doesn't fit well, SubFix tries the next one (up to 4 by default).
-4. (Optional AI add-on) If nothing fits, SubFix writes subtitles from the audio with Whisper, in the
-   spoken language or translated into English.
+Subtitles come from, in this order:
+1. A subtitle track inside the video file.
+2. A subtitle file next to the video (`Movie.srt`, `Movie.de.srt`, `Subs/German.srt`).
+3. Subtitle sites such as OpenSubtitles.com, Podnapisi and Addic7ed. If a download doesn't fit,
+   SubFix tries the next one (up to 4).
+4. Optional AI add-on (the installer asks about it): if nothing fits, SubFix writes subtitles
+   from the audio with Whisper.
 
-## Install
+### Install
 
 Unzip the folder anywhere, then:
 
-- **Windows:** double-click **`Install SubFix (Windows).bat`**. If Windows says "Windows protected
-  your PC", click *More info → Run anyway*. If you don't have Python, the installer gets
-  Python 3.12 for you through winget.
-- **Mac:** double-click **`Install SubFix (Mac).command`**. If macOS blocks it, right-click it →
-  *Open → Open*. If you don't have Python, the installer offers to download a private copy.
+- **Windows:** double-click `Install SubFix (Windows).bat`. If Windows says "Windows protected
+  your PC", click *More info → Run anyway*. To remove SubFix, run `Uninstall SubFix (Windows).bat`.
+- **Mac:** double-click `Install SubFix (Mac).command`. If macOS blocks it, right-click it →
+  *Open → Open*.
 - **Linux:** run `bash install-linux.sh`.
 
-Installation needs no admin rights and takes a few minutes, mostly downloading. SubFix brings its
-own ffmpeg. To remove SubFix on Windows, run `Uninstall SubFix (Windows).bat`.
+You don't need admin rights or ffmpeg. If Python is missing, the installer offers to get it.
 
-## Use
+### Use
 
-**First time:** open SubFix, pick your subtitle language (and a second one if you like), and press
-*Fix subtitles*. SubFix remembers the languages.
+The first time, open SubFix, pick your subtitle language (and a second one if you like), and press
+*Fix subtitles*. SubFix remembers your languages. After that, use whichever way you like:
 
-Then use whichever way you prefer:
-
-- **From VLC, while the movie plays:** *View → SubFix* (on a Mac: *VLC menu → Extensions → SubFix*)
-  → *Fix subtitles for this video*. After about a minute on the first run, the fixed subtitles
-  load into the running movie. Restart VLC once after installing so the menu entry shows up.
-- **Right-click the video (Windows):** *Send to → SubFix (fix subtitles)*.
-  **Mac:** drag the video onto SubFix.app. **Linux:** *Open with → SubFix*.
-- **A whole season:** in SubFix, click *Add folder*, choose the season folder, and press
-  *Fix subtitles*. Episodes it already handled are skipped.
-- **You already have a subtitle file:** choose it under *Use my own subtitle file*. SubFix only
-  fixes its timing and downloads nothing.
+- **VLC, while the movie plays:** *View → SubFix* (Mac: *VLC menu → Extensions → SubFix*) →
+  *Fix subtitles for this video*. Restart VLC once after installing so the menu shows up.
+- **Right-click the video:** *Send to → SubFix* (Windows), drag it onto SubFix.app (Mac), or
+  *Open with → SubFix* (Linux).
+- **A whole season:** click *Add folder* and pick the season folder. Episodes already done are
+  skipped.
+- **Your own subtitle file:** choose it under *Use my own subtitle file*. SubFix only fixes its
+  timing.
 - **Command line:** `subfix "Movie.mkv" -l de`, `subfix "Season 1" -l de -l en`,
   `subfix Movie.mkv --sub old.srt`, `subfix --help`.
 
-**What you get:** `Movie.srt` next to `Movie.mkv`, plus `Movie.en.srt` and so on for extra
-languages. If a subtitle file with the same name already existed, SubFix keeps it as
-`Movie.srt.bak`. Old out-of-sync files it used are renamed to `….bak`, so your player doesn't load
-them. In Settings you can switch to `Movie.de.srt`-style names for every language.
+You get `Movie.srt` next to `Movie.mkv` (plus `Movie.en.srt` and so on for extra languages), so
+VLC, mpv, MPC-HC, IINA, Kodi, Plex, Jellyfin and Windows players load it automatically. Files
+SubFix replaces are kept as `….bak`.
 
-**Fit rating:** each result is rated *excellent*, *good*, *uncertain* or *poor*. *Uncertain* or *poor*
-usually means that no subtitle online matches your version of the video.
+Each result is rated *excellent*, *good*, *uncertain* or *poor*. *Uncertain* or *poor* usually
+means no subtitle online matches your version of the video.
 
-## Downloads and accounts
+### Good to know
 
-SubFix works without any account. OpenSubtitles.com limits how many subtitles one internet
-connection can download per day. If you reach that limit, create a free account at
-opensubtitles.com and enter it under *Settings*. The password is stored in plain text in your
-user settings file on this computer.
-
-## Good to know
-
-- The first run on a movie takes about 20 to 60 seconds while SubFix listens to the audio.
-  After that, it's instant.
-- SubFix needs video files on your computer. It doesn't work on streams.
-- VLC installed from Snap or Flatpak on Linux is sandboxed and can't start SubFix. Use
-  *Open with → SubFix* instead.
-- If SubFix can't write into the video folder (for example on a read-only drive), it saves the
-  subtitle to its settings folder and tells you where.
+- The first run on a movie takes 20 to 60 seconds while SubFix listens to the audio. After that,
+  it's instant.
+- No account is needed. If you hit OpenSubtitles' daily download limit, create a free account at
+  opensubtitles.com and enter it under *Settings* (the password is stored in plain text on this
+  computer).
+- VLC from Snap or Flatpak on Linux can't start SubFix. Use *Open with → SubFix* instead.
 - Settings and the log are in `%APPDATA%\SubFix` (Windows), `~/Library/Application Support/SubFix`
   (Mac) or `~/.config/subfix` (Linux).
+
+## Browser extension (Prime Video)
+
+The extension finds subtitles in your language on OpenSubtitles and syncs them to Prime Video's
+own subtitle timing, so they show over the video in time, and Prime's subtitles are hidden. This
+works on primevideo.com and Prime Video on Amazon sites, for films and series episodes.
+
+### Install
+
+The extension isn't on the Chrome Web Store or Firefox Add-ons yet, so you build it once and
+load it yourself.
+
+1. **Get the code.** On this GitHub page, click *Code → Download ZIP*, then unzip it.
+2. **Install Node.js.** Get the LTS version from [nodejs.org](https://nodejs.org) (version 20 or
+   newer) and install it.
+3. **Build the extension.** Open a terminal in the `extension` folder and run:
+   ```
+   npm install
+   npm run build
+   ```
+   This creates the `extension/dist` folder.
+4. **Load it into your browser:**
+   - **Chrome or Edge:** go to `chrome://extensions` (Edge: `edge://extensions`), turn on
+     *Developer mode*, click *Load unpacked*, and pick the `extension/dist` folder.
+   - **Firefox (140 or newer) — permanent install (`.xpi`):**
+     1. Create free Mozilla Add-ons API keys at [addons.mozilla.org/developers/addon/api/key](https://addons.mozilla.org/developers/addon/api/key/) and set `WEB_EXT_API_KEY` and `WEB_EXT_API_SECRET` in `.env` (see `.env.example`).
+     2. In `extension`, run `npm run sign:firefox`. This signs an unlisted build and writes `extension/web-ext-artifacts/*.xpi`.
+     3. Open `about:addons` → gear icon → *Install Add-on From File…* and pick that `.xpi`. (For Firefox Developer Edition / Nightly / ESR with `xpinstall.signatures.required` set to `false` in `about:config`, `npm run pack` builds an unsigned `.zip` you can install directly the same way.)
+   - **Firefox — quick temporary test:** go to `about:debugging#/runtime/this-firefox`, click
+     *Load Temporary Add-on…*, and pick `extension/dist/manifest.json`. Firefox removes temporary add-ons when it restarts.
+5. **Pin it.** Click the puzzle-piece icon in the toolbar and pin SubFix.
+
+To update, download the new code, run `npm run build` again, and click *Reload* on SubFix in
+`chrome://extensions` or `about:debugging`.
+
+### Use
+
+The first time, click the SubFix icon and open *Settings* at the bottom of the card:
+- Pick your subtitle language (and a second one if you like).
+- Paste your OpenSubtitles API key. It's free: log in at opensubtitles.com, open *API consumers*,
+  and create one.
+- Optionally log in with a free OpenSubtitles account: 20 downloads a day instead of 5.
+- In Firefox, click *Grant access to OpenSubtitles* if it shows.
+
+Then:
+1. Start a film on Prime Video. Any of Prime's subtitles can stay on; SubFix uses them for timing.
+2. Click the SubFix icon. The card asks *Is this <Title> (<Year>)?* Click *Yes*, or *No* to type
+   the title and year.
+3. Within a few seconds your subtitles appear in time, including in fullscreen. The card shows
+   the fit (*excellent* or *good*) and the release it used. SubFix remembers that file for the
+   film, so next time it's instant and uses no download.
+
+*Turn off subtitles* brings Prime's own back; × closes the card. If no file fits, *Search* again
+to try the next files. *Load file…* syncs a subtitle file from your computer the same way.
+
+If nothing happens in Firefox, open `about:addons` → SubFix → *Permissions* and allow the Prime
+Video and Amazon sites.
+
+## For developers
+
+- Desktop app: `cd app && pip install -e . pytest ruff`, then `ruff check .` and `pytest`.
+- Extension: `cd extension && npm install`, then `npm test`, `npm run typecheck` and
+  `npm run test:e2e` (browser tests; run `npx playwright install chromium` once first). Progress
+  and test notes are in `extension/PROGRESS.md`.
 
 ## Credits
 

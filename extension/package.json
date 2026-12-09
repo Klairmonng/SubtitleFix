@@ -1,0 +1,23 @@
+{
+  "name": "subfix-extension",
+  "version": "0.5.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "pack": "npm run build && node firefox-pack.mjs",
+    "sign:firefox": "npm run build && node --env-file-if-exists=../.env firefox-pack.mjs --sign",
+    "watch": "node build.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "test:e2e": "npm run build && node --test \"test/e2e/*.e2e.ts\""
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.4",
+    "@types/node": "^22.20.4",
+    "esbuild": "^0.28.2",
+    "playwright": "1.56.1",
+    "typescript": "^7.0.2",
+    "web-ext": "^10.8.0"
+  }
+}

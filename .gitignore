@@ -8,3 +8,7 @@ __pycache__/
 app/README.md
 build
 subfix.egg-info
+package-lock.json
+history.md
+todo.md
+handoff.md
